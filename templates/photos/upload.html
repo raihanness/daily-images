@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<section class="hero">
+    <span class="hero-kicker">BULK UPLOAD</span>
+    <h1>Add multiple daily images.</h1>
+    <p>
+        Select one or more photos. Each image will be checked for date metadata before upload.
+    </p>
+</section>
+
+<div class="card form-card">
+    {% if upload_errors %}
+    <div class="warning">
+        <strong>Upload failed:</strong>
+        <ul>
+            {% for error in upload_errors %}
+            <li>{{ error }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+    <div id="metadata-status" class="metadata-box" style="display: none;"></div>
+
+    <form method="POST" enctype="multipart/form-data" id="upload-form">
+        {% csrf_token %}
+
+        <label>Choose images</label>
+
+        <input type="file" name="images" id="image-input" accept=".jpg,.jpeg,.png,.webp,.heic,.heif" multiple required>
+
+        <p class="muted">
+            You can select multiple images at once.
+        </p>
+
+        <div id="bulk-preview-container" class="bulk-preview-container"></div>
+
+        <div class="page-actions">
+            <button type="submit" class="primary">Upload selected images</button>
+            <a class="button-link" href="{% url 'gallery' %}">Cancel</a>
+        </div>
+    </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
+
+<script>
+    const uploadForm = document.getElementById("upload-form");
+    const imageInput = document.getElementById("image-input");
+    const previewContainer = document.getElementById("bulk-preview-container");
+    const metadataStatus = document.getElementById("metadata-status");
+
+    let selectedFileStatuses = [];
+
+    function showMetadataStatus(message, type) {
+        metadataStatus.style.display = "block";
+        metadataStatus.textContent = message;
+
+        metadataStatus.classList.remove("metadata-success", "metadata-warning");
+
+        if (type === "success") {
+            metadataStatus.classList.add("metadata-success");
+        } else {
+            metadataStatus.classList.add("metadata-warning");
+        }
+    }
+
+    function exifDateToDatetimeLocal(exifDate) {
+        // EXIF usually looks like: 2026:06:07 14:30:25
+        // datetime-local needs: 2026-06-07T14:30
+        if (!exifDate) {
+            return "";
+        }
+
+        const parts = exifDate.split(" ");
+
+        if (parts.length < 2) {
+            return "";
+        }
+
+        const datePart = parts[0].replaceAll(":", "-");
+        const timePart = parts[1].slice(0, 5);
+
+        return `${datePart}T${timePart}`;
+    }
+
+    function createPreviewCard(file, index) {
+        const card = document.createElement("div");
+        card.className = "bulk-preview-card";
+
+        card.innerHTML = `
+            <div class="bulk-image-wrap">
+                <img id="preview-image-${index}" src="" alt="Image preview">
+            </div>
+
+            <div class="bulk-image-info">
+                <div class="bulk-file-name">${file.name}</div>
+
+                <div
+                    id="metadata-message-${index}"
+                    class="source-pill manual"
+                >
+                    Checking metadata...
+                </div>
+
+                <label style="margin-top: 14px;">
+                    Date/time taken
+                    <small id="taken-at-help-${index}">
+                        Required only if metadata is missing.
+                    </small>
+                </label>
+
+                <input
+                    type="datetime-local"
+                    name="taken_at_${index}"
+                    id="taken-at-${index}"
+                >
+            </div>
+        `;
+
+        previewContainer.appendChild(card);
+
+        const reader = new FileReader();
+
+        reader.onload = function (event) {
+            const previewImage = document.getElementById(`preview-image-${index}`);
+            previewImage.src = event.target.result;
+        };
+
+        reader.readAsDataURL(file);
+    }
+
+    function isHeicFile(file) {
+        const fileName = file.name.toLowerCase();
+
+        return (
+            fileName.endsWith(".heic") ||
+            fileName.endsWith(".heif") ||
+            file.type === "image/heic" ||
+            file.type === "image/heif"
+        );
+    }
+
+    function checkImageMetadata(file, index) {
+        const metadataMessage = document.getElementById(`metadata-message-${index}`);
+        const takenAtInput = document.getElementById(`taken-at-${index}`);
+        const takenAtHelp = document.getElementById(`taken-at-help-${index}`);
+
+        if (isHeicFile(file)) {
+            selectedFileStatuses[index] = {
+                hasMetadata: "unknown_heic",
+                fileName: file.name,
+            };
+
+            metadataMessage.textContent = "HEIC: checked after upload";
+            metadataMessage.classList.add("manual");
+
+            takenAtInput.required = false;
+            takenAtHelp.textContent = "Optional. Backend will try to read HEIC metadata after upload.";
+
+            updateOverallStatus();
+            return;
+        }
+
+        EXIF.getData(file, function () {
+            const dateOriginal = EXIF.getTag(this, "DateTimeOriginal");
+            const dateDigitized = EXIF.getTag(this, "DateTimeDigitized");
+            const dateFallback = EXIF.getTag(this, "DateTime");
+
+            const detectedDate = dateOriginal || dateDigitized || dateFallback;
+
+            if (detectedDate) {
+                selectedFileStatuses[index] = {
+                    hasMetadata: true,
+                    fileName: file.name,
+                };
+
+                const formattedDate = exifDateToDatetimeLocal(detectedDate);
+
+                metadataMessage.textContent = "Metadata found";
+                metadataMessage.classList.remove("manual");
+
+                takenAtInput.required = false;
+                takenAtHelp.textContent = "Auto-filled from metadata. You may edit it if needed.";
+
+                if (formattedDate) {
+                    takenAtInput.value = formattedDate;
+                }
+
+            } else {
+                selectedFileStatuses[index] = {
+                    hasMetadata: false,
+                    fileName: file.name,
+                };
+
+                metadataMessage.textContent = "No metadata";
+                metadataMessage.classList.add("manual");
+
+                takenAtInput.required = true;
+                takenAtHelp.textContent = "Required because this image has no date metadata.";
+            }
+
+            updateOverallStatus();
+        });
+    }
+
+    function updateOverallStatus() {
+        if (selectedFileStatuses.length === 0) {
+            metadataStatus.style.display = "none";
+            return;
+        }
+
+        const metadataFoundCount = selectedFileStatuses.filter(function (item) {
+            return item && item.hasMetadata === true;
+        }).length;
+
+        const missingMetadataCount = selectedFileStatuses.filter(function (item) {
+            return item && item.hasMetadata === false;
+        }).length;
+
+        const heicUnknownCount = selectedFileStatuses.filter(function (item) {
+            return item && item.hasMetadata === "unknown_heic";
+        }).length;
+
+        if (missingMetadataCount > 0) {
+            showMetadataStatus(
+                `${metadataFoundCount} image(s) have metadata. ${missingMetadataCount} image(s) need manual date/time. ${heicUnknownCount} HEIC image(s) will be checked after upload.`,
+                "warning"
+            );
+        } else if (heicUnknownCount > 0) {
+            showMetadataStatus(
+                `${metadataFoundCount} image(s) have metadata. ${heicUnknownCount} HEIC image(s) will be checked after upload.`,
+                "success"
+            );
+        } else {
+            showMetadataStatus(
+                `Metadata found for all ${metadataFoundCount} image(s).`,
+                "success"
+            );
+        }
+    }
+
+    if (imageInput) {
+        imageInput.addEventListener("change", function () {
+            const files = Array.from(this.files);
+
+            previewContainer.innerHTML = "";
+            selectedFileStatuses = [];
+            metadataStatus.style.display = "none";
+
+            files.forEach(function (file, index) {
+                createPreviewCard(file, index);
+                checkImageMetadata(file, index);
+            });
+        });
+    }
+
+    uploadForm.addEventListener("submit", function (event) {
+        const files = Array.from(imageInput.files);
+
+        if (files.length === 0) {
+            event.preventDefault();
+
+            showMetadataStatus(
+                "Please choose at least one image.",
+                "warning"
+            );
+
+            return;
+        }
+
+        for (let index = 0; index < files.length; index++) {
+            const status = selectedFileStatuses[index];
+            const takenAtInput = document.getElementById(`taken-at-${index}`);
+
+            if (status && status.hasMetadata === false && !takenAtInput.value) {
+                event.preventDefault();
+
+                showMetadataStatus(
+                    `Please fill in the date/time for: ${status.fileName}`,
+                    "warning"
+                );
+
+                takenAtInput.focus();
+                return;
+            }
+        }
+    });
+</script>
+
+{% endblock %}

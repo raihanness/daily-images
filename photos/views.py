@@ -1,0 +1,381 @@
+from datetime import datetime
+import json
+
+from django.db.models.functions import ExtractYear
+from django.contrib.auth.decorators import login_required
+from django.db.models import Max
+from django.http import JsonResponse
+from django.shortcuts import render, redirect, get_object_or_404
+from django.utils import timezone
+from django.core.files.base import ContentFile
+from django.core.paginator import Paginator
+from django.conf import settings
+from django.http import FileResponse, Http404
+from PIL import Image, ImageOps
+from PIL.ExifTags import TAGS
+from pillow_heif import register_heif_opener
+from io import BytesIO
+import os
+
+register_heif_opener()
+
+from .forms import PhotoEditForm
+from .models import Photo
+
+
+def extract_taken_at_from_exif(image_file):
+    try:
+        image_file.seek(0)
+
+        image = Image.open(image_file)
+        exif_data = image.getexif()
+
+        if not exif_data:
+            image_file.seek(0)
+            return None
+
+        labeled_exif = {
+            TAGS.get(tag_id, tag_id): value
+            for tag_id, value in exif_data.items()
+        }
+
+        date_str = (
+            labeled_exif.get("DateTimeOriginal")
+            or labeled_exif.get("DateTimeDigitized")
+            or labeled_exif.get("DateTime")
+        )
+
+        image_file.seek(0)
+
+        if not date_str:
+            return None
+
+        return datetime.strptime(date_str, "%Y:%m:%d %H:%M:%S")
+
+    except Exception as error:
+        print("EXIF read error:", error)
+
+        try:
+            image_file.seek(0)
+        except Exception:
+            pass
+
+        return None
+
+@login_required
+def gallery_view(request):
+    sort = request.GET.get("sort", "latest")
+    selected_year = request.GET.get("year", "all")
+    page_number = request.GET.get("page", 1)
+
+    photos = Photo.objects.filter(user=request.user)
+
+    available_years = (
+        photos
+        .annotate(year=ExtractYear("taken_at"))
+        .values_list("year", flat=True)
+        .distinct()
+        .order_by("-year")
+    )
+
+    if selected_year != "all":
+        try:
+            selected_year_int = int(selected_year)
+            photos = photos.filter(taken_at__year=selected_year_int)
+        except ValueError:
+            selected_year = "all"
+
+    if sort == "earliest":
+        photos = photos.order_by("taken_at")
+    else:
+        sort = "latest"
+        photos = photos.order_by("-taken_at")
+
+    total_photos = photos.count()
+
+    paginator = Paginator(photos, 24)
+    page_obj = paginator.get_page(page_number)
+
+    sort_options = [
+        {
+            "value": "latest",
+            "label": "Latest first",
+            "selected": sort == "latest",
+        },
+        {
+            "value": "earliest",
+            "label": "Earliest first",
+            "selected": sort == "earliest",
+        },
+    ]
+
+    year_options = [
+        {
+            "value": "all",
+            "label": "All years",
+            "selected": selected_year == "all",
+        }
+    ]
+
+    for year in available_years:
+        year_options.append(
+            {
+                "value": str(year),
+                "label": str(year),
+                "selected": selected_year == str(year),
+            }
+        )
+
+    return render(
+        request,
+        "photos/gallery.html",
+        {
+            "photos": page_obj,
+            "page_obj": page_obj,
+            "total_photos": total_photos,
+            "sort_options": sort_options,
+            "year_options": year_options,
+            "current_sort": sort,
+            "selected_year": selected_year,
+        },
+    )
+    
+@login_required
+def upload_view(request):
+    upload_errors = []
+
+    if request.method == "POST":
+        uploaded_images = request.FILES.getlist("images")
+
+        if not uploaded_images:
+            upload_errors.append("Please choose at least one image.")
+
+        photos_to_save = []
+
+        for index, uploaded_image in enumerate(uploaded_images):
+            exif_taken_at = extract_taken_at_from_exif(uploaded_image)
+
+            if exif_taken_at:
+                if timezone.is_naive(exif_taken_at):
+                    exif_taken_at = timezone.make_aware(exif_taken_at)
+
+                taken_at = exif_taken_at
+                metadata_found = True
+
+            else:
+                manual_date_value = request.POST.get(f"taken_at_{index}")
+                taken_at = parse_datetime_local(manual_date_value)
+                metadata_found = False
+
+                file_name = uploaded_image.name.lower()
+                is_heic = file_name.endswith(".heic") or file_name.endswith(".heif")
+
+                if not taken_at and is_heic:
+                    upload_errors.append(
+                        f"Image #{index + 1} is HEIC, but the backend still could not read its metadata. Please provide its date/time manually."
+                    )
+                    continue
+
+                if not taken_at:
+                    upload_errors.append(
+                        f"Image #{index + 1} has no metadata. Please provide its date/time."
+                    )
+                    continue
+
+            original_filename = uploaded_image.name
+            was_converted = False
+            image_to_save = uploaded_image
+
+            if is_heic_file(uploaded_image):
+                image_to_save = convert_heic_to_jpeg(uploaded_image)
+                was_converted = True
+            
+            thumbnail_file = create_thumbnail(image_to_save)
+            
+            photo = Photo(
+                user=request.user,
+                image=image_to_save,
+                thumbnail=thumbnail_file,
+                taken_at=taken_at,
+                metadata_found=metadata_found,
+                original_filename=original_filename,
+                was_converted=was_converted,
+            )
+
+            photos_to_save.append(photo)
+
+        if not upload_errors:
+            for photo in photos_to_save:
+                photo.save()
+
+            return redirect("gallery")
+
+    return render(
+        request,
+        "photos/upload.html",
+        {
+            "upload_errors": upload_errors,
+        },
+    )
+
+def get_next_photo_order(user):
+    highest_order = Photo.objects.filter(user=user).aggregate(Max("order"))["order__max"]
+
+    if highest_order is None:
+        return 1
+
+    return highest_order + 1
+
+def parse_datetime_local(value):
+    """
+    Convert datetime-local input value into Python datetime.
+
+    Browser datetime-local format:
+    2026-06-07T14:30
+    """
+    if not value:
+        return None
+
+    try:
+        parsed_datetime = datetime.strptime(value, "%Y-%m-%dT%H:%M")
+
+        if timezone.is_naive(parsed_datetime):
+            parsed_datetime = timezone.make_aware(parsed_datetime)
+
+        return parsed_datetime
+
+    except ValueError:
+        return None
+
+@login_required
+def edit_photo_view(request, photo_id):
+    photo = get_object_or_404(Photo, id=photo_id, user=request.user)
+
+    if request.method == "POST":
+        form = PhotoEditForm(request.POST, instance=photo)
+
+        if form.is_valid():
+            updated_photo = form.save(commit=False)
+            updated_photo.metadata_found = False
+            updated_photo.save()
+            return redirect("gallery")
+
+    else:
+        form = PhotoEditForm(
+            instance=photo,
+            initial={
+                "taken_at": photo.taken_at.strftime("%Y-%m-%dT%H:%M")
+            }
+        )
+
+    return render(
+        request,
+        "photos/edit.html",
+        {
+            "form": form,
+            "photo": photo,
+        },
+    )
+
+@login_required
+def delete_photo_view(request, photo_id):
+    photo = get_object_or_404(Photo, id=photo_id, user=request.user)
+
+    if request.method == "POST":
+        if photo.thumbnail:
+            photo.thumbnail.delete(save=False)
+
+        if photo.image:
+            photo.image.delete(save=False)
+
+        photo.delete()
+        return redirect("gallery")
+
+    return redirect("gallery")
+
+def is_heic_file(uploaded_file):
+    file_name = uploaded_file.name.lower()
+
+    return (
+        file_name.endswith(".heic")
+        or file_name.endswith(".heif")
+        or uploaded_file.content_type in ["image/heic", "image/heif"]
+    )
+
+
+def convert_heic_to_jpeg(uploaded_file):
+    uploaded_file.seek(0)
+
+    image = Image.open(uploaded_file)
+
+    # Apply orientation before saving JPEG
+    image = ImageOps.exif_transpose(image)
+
+    if image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+
+    output = BytesIO()
+    image.save(output, format="JPEG", quality=90, optimize=True)
+    output.seek(0)
+
+    original_name = os.path.splitext(uploaded_file.name)[0]
+    new_name = f"{original_name}.jpg"
+
+    uploaded_file.seek(0)
+
+    return ContentFile(output.read(), name=new_name)
+
+def create_thumbnail(image_file, size=(500, 500)):
+    """
+    Create a thumbnail for gallery display.
+    Applies EXIF orientation first so phone photos are not rotated incorrectly.
+    """
+    image_file.seek(0)
+
+    image = Image.open(image_file)
+
+    # Fix rotation based on EXIF Orientation metadata
+    image = ImageOps.exif_transpose(image)
+
+    if image.mode not in ("RGB", "L"):
+        image = image.convert("RGB")
+
+    image.thumbnail(size)
+
+    output = BytesIO()
+    image.save(output, format="JPEG", quality=80, optimize=True)
+    output.seek(0)
+
+    base_name = image_file.name.rsplit(".", 1)[0]
+    thumbnail_name = "thumb_" + base_name + ".jpg"
+
+    image_file.seek(0)
+
+    return ContentFile(output.read(), name=thumbnail_name)
+
+@login_required
+def protected_media_view(request, path):
+    normalized_path = path.replace("\\", "/")
+
+    photo = Photo.objects.filter(
+        user=request.user
+    ).filter(
+        image=normalized_path
+    ).first()
+
+    if not photo:
+        photo = Photo.objects.filter(
+            user=request.user
+        ).filter(
+            thumbnail=normalized_path
+        ).first()
+
+    if not photo:
+        raise Http404("File not found")
+
+    full_path = os.path.join(settings.MEDIA_ROOT, normalized_path)
+
+    if not os.path.exists(full_path):
+        raise Http404("File not found")
+
+    return FileResponse(open(full_path, "rb"))

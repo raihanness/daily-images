@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<section class="hero">
+    <span class="hero-kicker">WELCOME BACK</span>
+    <h1>Login to your private gallery.</h1>
+    <p>Your images are private to your account.</p>
+</section>
+
+<div class="card form-card">
+    {% if form.errors %}
+    <div class="warning">
+        Your username or password is incorrect. Please try again.
+    </div>
+    {% endif %}
+
+    <form method="POST">
+        {% csrf_token %}
+
+        <label>Username</label>
+        {{ form.username }}
+
+        <br><br>
+
+        <label>Password</label>
+        {{ form.password }}
+
+        <div class="page-actions">
+            <button type="submit" class="primary">Login</button>
+        </div>
+    </form>
+</div>
+
+{% endblock %}
