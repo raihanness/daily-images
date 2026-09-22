@@ -26,40 +26,287 @@
 
     <form method="POST" enctype="multipart/form-data" id="upload-form">
         {% csrf_token %}
+   
 
-        <label>Choose images</label>
+        <label for="image-input">Choose images or snap photo</label>
 
-        <input type="file" name="images" id="image-input" accept=".jpg,.jpeg,.png,.webp,.heic,.heif" multiple required>
+        <div class="file-input-row">
+            <input type="file" name="images" id="image-input" accept=".jpg,.jpeg,.png,.webp,.heic,.heif" multiple>
+            
+            <input type="file" id="camera-input" accept="image/*" capture="environment" style="display: none;">
+            
+            <button type="button" id="camera-trigger-btn" class="camera-btn" title="Snap photo with device camera">
+<svg xmlns="http://www.w3.org/2000/svg" height="22px" viewBox="0 -960 960 960" width="22px" fill="#1f1f1f"><path d="M440-440ZM120-120q-33 0-56.5-23.5T40-200v-480q0-33 23.5-56.5T120-760h126l74-80h240v80H355l-73 80H120v480h640v-360h80v360q0 33-23.5 56.5T760-120H120Zm640-560v-80h-80v-80h80v-80h80v80h80v80h-80v80h-80ZM440-260q75 0 127.5-52.5T620-440q0-75-52.5-127.5T440-620q-75 0-127.5 52.5T260-440q0 75 52.5 127.5T440-260Zm0-80q-42 0-71-29t-29-71q0-42 29-71t71-29q42 0 71 29t29 71q0 42-29 71t-71 29Z"/></svg>
+<!--                 <span>Camera</span> -->
+            </button>
+        	<span id="file-count-badge" class="file-count-badge" style="display: none;"></span>
+        </div>
 
-        <p class="muted">
-            You can select multiple images at once.
-        </p>
+        <p class="muted" style="margin: 8px 0 0; font-size: 13px;">You can select or snap up to <strong>20 images</strong> at once.</p>
 
         <div id="bulk-preview-container" class="bulk-preview-container"></div>
 
         <div class="page-actions">
-            <button type="submit" class="primary">Upload selected images</button>
-            <a class="button-link" href="{% url 'gallery' %}">Cancel</a>
+            <button type="submit" class="primary" id="upload-button">Upload selected images</button>
+	            <a class="button-link" href="{% url 'gallery' %}">Cancel</a>
         </div>
     </form>
 </div>
 
+<div id="upload-loading" class="upload-loading" aria-live="polite" aria-hidden="true">
+    <div class="upload-loading-left">
+        <div class="upload-loading-spinner" aria-hidden="true"></div>
+        <div>
+            <div class="upload-loading-title">Uploading images&hellip;</div>
+            <div class="upload-loading-text">Please wait while your files are being processed.</div>
+        </div>
+    </div>
+    <div class="upload-loading-dots">
+        <span></span><span></span><span></span>
+    </div>
+</div>
+
+<style>
+    .file-input-row {
+        display: flex;
+        align-items: stretch;
+        gap: 10px;
+        flex-wrap: nowrap;
+    }
+
+    .file-input-row input[type="file"] {
+        flex: 1 1 auto;
+        width: 0 !important;
+        min-width: 0;
+        margin: 0;
+    }
+
+    .file-count-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px solid var(--ink);
+        border-radius: 15px;
+        padding: 13px 14px;
+        font-size: 15px;
+        font-weight: 900;
+        background: #d7ff69;
+        box-shadow: 4px 4px 0 var(--ink);
+        white-space: nowrap;
+        flex-shrink: 0;
+        line-height: 1;
+    }
+
+    .file-count-badge.at-limit {
+        background: #ffd6d6;
+    }
+
+    .camera-btn {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border: 2px solid var(--ink);
+        border-radius: 15px;
+        padding: 13px 16px;
+        font-size: 15px;
+        font-weight: 900;
+        background: #ffe8d6;
+        color: var(--ink);
+        box-shadow: 4px 4px 0 var(--ink);
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+        line-height: 1;
+        transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+
+    .camera-btn:hover {
+        transform: translate(2px, 2px);
+        box-shadow: 2px 2px 0 var(--ink);
+        background: #ffd8bd;
+    }
+
+    @media (pointer: coarse), (max-width: 768px) {
+        .camera-btn {
+            display: inline-flex;
+        }
+    }
+
+    /* ── Remove button on each preview card ── */
+    .bulk-remove-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 12px;
+        border: 2px solid var(--ink);
+        border-radius: 999px;
+        background: #ffd6d6;
+        color: var(--ink);
+        padding: 6px 13px;
+        font-size: 13px;
+        font-weight: 900;
+        cursor: pointer;
+        box-shadow: 2px 2px 0 var(--ink);
+        transition: transform 0.1s ease, box-shadow 0.1s ease;
+        width: auto;
+    }
+
+    .bulk-remove-btn:hover {
+        transform: translate(1px, 1px);
+        box-shadow: 1px 1px 0 var(--ink);
+        background: #ffb3b3;
+    }
+    .upload-loading {
+        position: fixed;
+        bottom: 28px;
+        left: 50%;
+        transform: translateX(-50%) translateY(120px);
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        min-width: 340px;
+        max-width: calc(100vw - 48px);
+        padding: 16px 22px;
+        background: var(--ink);
+        color: #ffffff;
+        border-radius: 999px;
+        border: 2px solid rgba(255,255,255,0.15);
+        box-shadow: 0 8px 32px rgba(0,0,0,0.35), 0 2px 8px rgba(0,0,0,0.2);
+        opacity: 0;
+        pointer-events: none;
+        transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.3s ease;
+    }
+
+    .upload-loading.visible {
+        transform: translateX(-50%) translateY(0);
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    .upload-loading-left {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+
+    .upload-loading-spinner {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 3px solid rgba(255, 255, 255, 0.25);
+        border-top-color: #ffffff;
+        animation: upload-spin 0.8s linear infinite;
+        flex: 0 0 22px;
+    }
+
+    .upload-loading-title {
+        font-weight: 950;
+        font-size: 15px;
+        color: #ffffff;	
+    }
+
+    .upload-loading-text {
+        color: rgba(255, 255, 255, 0.65);
+        font-size: 12px;
+        font-weight: 700;
+        margin-top: 2px;
+    }
+
+    /* Animated bouncing dots on the right */
+    .upload-loading-dots {
+        display: flex;
+        gap: 5px;
+        align-items: center;
+        flex-shrink: 0;
+    }
+    .upload-loading-dots span {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.5);
+        animation: upload-bounce 1.2s ease-in-out infinite;
+    }
+    .upload-loading-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .upload-loading-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes upload-spin {
+        to { transform: rotate(360deg); }
+    }
+    @keyframes upload-bounce {
+        0%, 80%, 100% { transform: scale(0.7); opacity: 0.4; }
+        40%            { transform: scale(1.2); opacity: 1; }
+    }
+    @media (max-width: 700px) {
+        .file-input-row {
+            flex-wrap: wrap;
+        }
+
+        .upload-loading {
+            bottom: 16px;
+            min-width: unset;
+            width: calc(100vw - 32px);
+            border-radius: 22px;
+        }
+    }
+</style>
+
 <script src="https://cdn.jsdelivr.net/npm/exif-js"></script>
 
 <script>
+    const MAX_FILES = 20;
+
     const uploadForm = document.getElementById("upload-form");
     const imageInput = document.getElementById("image-input");
     const previewContainer = document.getElementById("bulk-preview-container");
     const metadataStatus = document.getElementById("metadata-status");
+    const uploadLoading = document.getElementById("upload-loading");
+    const uploadButton = document.getElementById("upload-button");
+    const fileCountBadge = document.getElementById("file-count-badge");
 
+    let selectedFiles = [];
     let selectedFileStatuses = [];
+    let isSubmitting = false;
+
+    function syncInputFiles() {
+        const dt = new DataTransfer();
+        selectedFiles.forEach(function (file) { dt.items.add(file); });
+        imageInput.files = dt.files;
+    }
+
+    function updateFileCountBadge() {
+        const count = selectedFiles.length;
+        if (count === 0) {
+            fileCountBadge.style.display = "none";
+            return;
+        }
+        fileCountBadge.style.display = "inline-flex";
+        fileCountBadge.textContent = `${count} / ${MAX_FILES}`;
+        fileCountBadge.classList.toggle("at-limit", count >= MAX_FILES);
+    }
+
+    function rebuildPreviews() {
+        previewContainer.innerHTML = "";
+        selectedFileStatuses = [];
+        metadataStatus.style.display = "none";
+
+        selectedFiles.forEach(function (file, index) {
+            createPreviewCard(file, index);
+            checkImageMetadata(file, index);
+        });
+    
+        previewContainer.classList.toggle("grid-multi", selectedFiles.length > 1);
+
+
+        updateFileCountBadge();
+    }
 
     function showMetadataStatus(message, type) {
         metadataStatus.style.display = "block";
         metadataStatus.textContent = message;
-
         metadataStatus.classList.remove("metadata-success", "metadata-warning");
-
         if (type === "success") {
             metadataStatus.classList.add("metadata-success");
         } else {
@@ -68,27 +315,22 @@
     }
 
     function exifDateToDatetimeLocal(exifDate) {
-        // EXIF usually looks like: 2026:06:07 14:30:25
-        // datetime-local needs: 2026-06-07T14:30
-        if (!exifDate) {
-            return "";
-        }
-
+        if (!exifDate) { return ""; }
+    
         const parts = exifDate.split(" ");
-
-        if (parts.length < 2) {
-            return "";
-        }
-
+    
+        if (parts.length < 2) { return ""; }
+    
         const datePart = parts[0].replaceAll(":", "-");
         const timePart = parts[1].slice(0, 5);
-
+    
         return `${datePart}T${timePart}`;
     }
 
     function createPreviewCard(file, index) {
         const card = document.createElement("div");
         card.className = "bulk-preview-card";
+        card.dataset.index = index;
 
         card.innerHTML = `
             <div class="bulk-image-wrap">
@@ -105,28 +347,41 @@
                     Checking metadata...
                 </div>
 
-                <label style="margin-top: 14px;">
-                    Date/time taken
-                    <small id="taken-at-help-${index}">
-                        Required only if metadata is missing.
-                    </small>
-                </label>
-
                 <input
+                	style="margin-top: 12px;"
                     type="datetime-local"
                     name="taken_at_${index}"
                     id="taken-at-${index}"
+                    min="1900-01-01T00:00"
+                    max="2099-12-31T23:59"
                 >
+
+                <button
+                    type="button"
+                    class="bulk-remove-btn"
+                    data-remove-index="${index}"
+                    aria-label="Remove ${file.name}"
+                >
+                    &times; Remove
+                </button>
             </div>
         `;
 
         previewContainer.appendChild(card);
+    
+        // Wire up the remove button
+        card.querySelector(".bulk-remove-btn").addEventListener("click", function () {
+            const removeIdx = parseInt(this.dataset.removeIndex, 10);
+            selectedFiles.splice(removeIdx, 1);
+            syncInputFiles();
+            rebuildPreviews();
+        });
 
         const reader = new FileReader();
 
         reader.onload = function (event) {
             const previewImage = document.getElementById(`preview-image-${index}`);
-            previewImage.src = event.target.result;
+            if (previewImage) { previewImage.src = event.target.result; }
         };
 
         reader.readAsDataURL(file);
@@ -146,19 +401,14 @@
     function checkImageMetadata(file, index) {
         const metadataMessage = document.getElementById(`metadata-message-${index}`);
         const takenAtInput = document.getElementById(`taken-at-${index}`);
-        const takenAtHelp = document.getElementById(`taken-at-help-${index}`);
 
         if (isHeicFile(file)) {
-            selectedFileStatuses[index] = {
-                hasMetadata: "unknown_heic",
-                fileName: file.name,
-            };
+            selectedFileStatuses[index] = { hasMetadata: "unknown_heic", fileName: file.name };
 
             metadataMessage.textContent = "HEIC: checked after upload";
             metadataMessage.classList.add("manual");
 
             takenAtInput.required = false;
-            takenAtHelp.textContent = "Optional. Backend will try to read HEIC metadata after upload.";
 
             updateOverallStatus();
             return;
@@ -172,10 +422,7 @@
             const detectedDate = dateOriginal || dateDigitized || dateFallback;
 
             if (detectedDate) {
-                selectedFileStatuses[index] = {
-                    hasMetadata: true,
-                    fileName: file.name,
-                };
+                selectedFileStatuses[index] = { hasMetadata: true, fileName: file.name };
 
                 const formattedDate = exifDateToDatetimeLocal(detectedDate);
 
@@ -183,23 +430,15 @@
                 metadataMessage.classList.remove("manual");
 
                 takenAtInput.required = false;
-                takenAtHelp.textContent = "Auto-filled from metadata. You may edit it if needed.";
 
-                if (formattedDate) {
-                    takenAtInput.value = formattedDate;
-                }
-
+                if (formattedDate) { takenAtInput.value = formattedDate; }
             } else {
-                selectedFileStatuses[index] = {
-                    hasMetadata: false,
-                    fileName: file.name,
-                };
+                selectedFileStatuses[index] = { hasMetadata: false, fileName: file.name };
 
                 metadataMessage.textContent = "No metadata";
                 metadataMessage.classList.add("manual");
 
                 takenAtInput.required = true;
-                takenAtHelp.textContent = "Required because this image has no date metadata.";
             }
 
             updateOverallStatus();
@@ -226,12 +465,12 @@
 
         if (missingMetadataCount > 0) {
             showMetadataStatus(
-                `${metadataFoundCount} image(s) have metadata. ${missingMetadataCount} image(s) need manual date/time. ${heicUnknownCount} HEIC image(s) will be checked after upload.`,
+                `${metadataFoundCount} image(s) have metadata.\n${missingMetadataCount} image(s) need manual date/time.\n${heicUnknownCount} HEIC(s) will be checked after upload.`,
                 "warning"
             );
         } else if (heicUnknownCount > 0) {
             showMetadataStatus(
-                `${metadataFoundCount} image(s) have metadata. ${heicUnknownCount} HEIC image(s) will be checked after upload.`,
+                `${metadataFoundCount} image(s) have metadata.\n${heicUnknownCount} HEIC(s) will be checked after upload.`,
                 "success"
             );
         } else {
@@ -244,49 +483,107 @@
 
     if (imageInput) {
         imageInput.addEventListener("change", function () {
-            const files = Array.from(this.files);
+            const incoming = Array.from(this.files);
+            const available = MAX_FILES - selectedFiles.length;
 
-            previewContainer.innerHTML = "";
-            selectedFileStatuses = [];
-            metadataStatus.style.display = "none";
+            if (incoming.length > available) {
+                // Trim to what fits
+                const accepted = incoming.slice(0, available);
+                const rejected = incoming.length - accepted.length;
 
-            files.forEach(function (file, index) {
-                createPreviewCard(file, index);
-                checkImageMetadata(file, index);
-            });
+                selectedFiles = selectedFiles.concat(accepted);
+                syncInputFiles();
+                rebuildPreviews();
+
+                showMetadataStatus(
+                    `Limit reached: ${rejected} image(s) were not added. You can upload at most ${MAX_FILES} images at a time.`,
+                    "warning"
+                );
+            } else {
+                selectedFiles = selectedFiles.concat(incoming);
+                syncInputFiles();
+                rebuildPreviews();
+            }
+        });
+    }
+
+    const cameraInput = document.getElementById("camera-input");
+    const cameraTriggerBtn = document.getElementById("camera-trigger-btn");
+
+    if (cameraTriggerBtn && cameraInput) {
+        cameraTriggerBtn.addEventListener("click", function () {
+            cameraInput.click();
+        });
+
+        cameraInput.addEventListener("change", function () {
+            const incoming = Array.from(this.files);
+            if (!incoming.length) return;
+
+            const available = MAX_FILES - selectedFiles.length;
+
+            if (incoming.length > available) {
+                const accepted = incoming.slice(0, available);
+                const rejected = incoming.length - accepted.length;
+
+                selectedFiles = selectedFiles.concat(accepted);
+                syncInputFiles();
+                rebuildPreviews();
+
+                showMetadataStatus(
+                    `Limit reached: ${rejected} image(s) were not added. You can upload at most ${MAX_FILES} images at a time.`,
+                    "warning"
+                );
+            } else {
+                selectedFiles = selectedFiles.concat(incoming);
+                syncInputFiles();
+                rebuildPreviews();
+            }
+
+            // Reset camera input so subsequent photo snaps trigger change event
+            cameraInput.value = "";
         });
     }
 
     uploadForm.addEventListener("submit", function (event) {
-        const files = Array.from(imageInput.files);
+        event.preventDefault();
+        if (isSubmitting) {
+            return;
+        }
 
-        if (files.length === 0) {
-            event.preventDefault();
-
+        if (selectedFiles.length === 0) {
             showMetadataStatus(
                 "Please choose at least one image.",
                 "warning"
             );
-
             return;
         }
 
-        for (let index = 0; index < files.length; index++) {
+        for (let index = 0; index < selectedFiles.length; index++) {
             const status = selectedFileStatuses[index];
             const takenAtInput = document.getElementById(`taken-at-${index}`);
 
             if (status && status.hasMetadata === false && !takenAtInput.value) {
-                event.preventDefault();
 
                 showMetadataStatus(
                     `Please fill in the date/time for: ${status.fileName}`,
                     "warning"
                 );
-
                 takenAtInput.focus();
                 return;
             }
         }
+
+        isSubmitting = true;
+
+        uploadLoading.classList.add("visible");
+        uploadLoading.removeAttribute("aria-hidden");
+        uploadButton.disabled = true;
+        uploadButton.textContent = "Uploading...";
+        // imageInput.disabled = true;
+
+        window.setTimeout(function () {
+            uploadForm.submit();
+        }, 50);
     });
 </script>
 

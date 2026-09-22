@@ -8,7 +8,7 @@
     <p>Change the taken date/time for this image.</p>
 </section>
 
-<div class="card form-card">
+<div class="card edit-card">
     <img src="{{ photo.image.url }}" alt="Uploaded selfie" class="editor-image">
 
     <form method="POST">
@@ -17,11 +17,33 @@
         <label>Date/time taken</label>
         {{ form.taken_at }}
 
-        <div class="page-actions">
+        <div class="page-actions" style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
             <button type="submit" class="primary">Save changes</button>
             <a class="button-link" href="{% url 'gallery' %}">Cancel</a>
+            <button type="button" class="delete-button button-link" id="edit-delete-btn" style="margin-left: auto;" title="Delete photo">
+                <svg xmlns="http://www.w3.org/2000/svg" height="18px" viewBox="0 -960 960 960" fill="currentColor">
+                    <path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/>
+                </svg>
+                Delete
+            </button>
         </div>
     </form>
+
+    <form id="edit-delete-form" method="POST" action="{% url 'delete_photo' photo.id %}" style="display:none;"
+        data-confirm="This photo will be permanently removed from your gallery."
+        data-confirm-title="Delete this photo?">
+        {% csrf_token %}
+    </form>
 </div>
+
+<script>
+    const editDeleteBtn = document.getElementById("edit-delete-btn");
+    const editDeleteForm = document.getElementById("edit-delete-form");
+    if (editDeleteBtn && editDeleteForm) {
+        editDeleteBtn.addEventListener("click", function () {
+            editDeleteForm.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+        });
+    }
+</script>
 
 {% endblock %}

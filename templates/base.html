@@ -1,10 +1,47 @@
 <!DOCTYPE html>
 <html>
+{% load static %}
 
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Daily Images</title>
+    <link rel="preload" href="{% static 'fonts/PlusJakartaSans-normal-latin.woff2' %}" as="font" type="font/woff2"
+        crossorigin>
+    <link rel="apple-touch-icon" sizes="180x180" href="{% static 'img/logo-180.png' %}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'img/logo-32.png' %}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{% static 'img/logo-16.png' %}">
+    <link rel="icon" type="image/png" href="{% static 'img/logo-32.png' %}">
+    <link rel="shortcut icon" href="{% static 'img/logo-32.png' %}" type="image/png">
 
     <style>
+        @font-face {
+            font-family: 'Plus Jakarta Sans';
+            font-style: normal;
+            font-weight: 300 800;
+            font-display: swap;
+            src: url("{% static 'fonts/PlusJakartaSans-normal-latin.woff2' %}") format('woff2');
+            unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+        }
+
+        @font-face {
+            font-family: 'Plus Jakarta Sans';
+            font-style: normal;
+            font-weight: 300 800;
+            font-display: swap;
+            src: url("{% static 'fonts/PlusJakartaSans-normal-latin-ext.woff2' %}") format('woff2');
+            unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+        }
+
+        @font-face {
+            font-family: 'Plus Jakarta Sans';
+            font-style: italic;
+            font-weight: 300 800;
+            font-display: swap;
+            src: url("{% static 'fonts/PlusJakartaSans-italic-latin.woff2' %}") format('woff2');
+            unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+        }
+
         :root {
             --bg: #f6f2e8;
             --surface: #ffffff;
@@ -25,9 +62,16 @@
             box-sizing: border-box;
         }
 
+        body,
+        button,
+        input,
+        select,
+        textarea {
+            font-family: 'Plus Jakarta Sans', Inter, Arial, Helvetica, sans-serif;
+        }
+
         body {
             margin: 0;
-            font-family: Inter, Arial, Helvetica, sans-serif;
             background:
                 radial-gradient(circle at 20px 20px, rgba(17, 17, 17, 0.08) 2px, transparent 3px),
                 var(--bg);
@@ -69,9 +113,16 @@
             align-items: center;
             gap: 10px;
             text-decoration: none;
-            margin-right: 10px;
             margin-left: 10px;
         }
+
+        .brand-text {
+            font-size: 20px;
+            font-weight: 900;
+            letter-spacing: -0.04em;
+            margin-right: 10px;
+        }
+
 
         .brand-badge {
             width: 34px;
@@ -84,6 +135,15 @@
             align-items: center;
             justify-content: center;
             transform: rotate(-4deg);
+            overflow: hidden;
+            flex: 0 0 34px;
+        }
+
+        .brand-badge img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
         }
 
         .nav-links {
@@ -109,6 +169,13 @@
             box-shadow: 3px 3px 0 var(--ink);
             transition: transform 0.12s ease, box-shadow 0.12s ease;
             width: auto;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .g-icon {
+            display: none;
         }
 
         .nav-link:hover,
@@ -229,7 +296,7 @@
             background: var(--surface);
             border: var(--border);
             border-radius: var(--radius);
-            box-shadow: var(--shadow-small);
+            box-shadow: var(--shadow);
             padding: 20px;
         }
 
@@ -240,9 +307,15 @@
         }
 
         .photo-card {
-            cursor: grab;
-            transition: transform 0.15s ease;
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
             position: relative;
+            outline: none;
+        }
+
+        .photo-card:focus-visible {
+            box-shadow: 0 0 0 4px var(--accent), var(--shadow);
+            transform: translateY(-2px);
         }
 
         .photo-card:hover {
@@ -254,7 +327,7 @@
         }
 
         .photo-card:active {
-            cursor: grabbing;
+            cursor: pointer;
         }
 
         .dragging {
@@ -306,6 +379,7 @@
             padding: 5px 9px;
             font-size: 12px;
             font-weight: 900;
+            box-shadow: 2px 2px 0 var(--ink);
         }
 
         .source-pill.manual {
@@ -331,7 +405,17 @@
         }
 
         .form-card {
+            max-width: auto;
+            margin: 0 auto;
+        }
+
+        .login-card {
             max-width: 640px;
+            margin: 0 auto;
+        }
+
+        .edit-card {
+            max-width: 410px;
             margin: 0 auto;
         }
 
@@ -351,7 +435,14 @@
         input[type="password"],
         input[type="datetime-local"],
         input[type="email"] {
+            box-sizing: border-box;
+            display: block;
+            /* or 'inline-block' depending on layout */
             width: 100%;
+            max-width: 100%;
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
             border: 2px solid var(--ink);
             border-radius: 15px;
             padding: 13px 14px;
@@ -360,6 +451,17 @@
             box-shadow: 4px 4px 0 var(--ink);
             outline: none;
         }
+
+        input[type="datetime-local"]::-webkit-date-and-time-value {
+            display: block;
+            width: 100%;
+            min-height: 1.5em;
+            /* Ensures text has vertical room */
+            text-align: left;
+            /* Prevents iOS from centering text awkwardly */
+        }
+
+
 
         input:focus {
             background: #ffffff;
@@ -392,6 +494,7 @@
             border: 2px solid var(--ink);
             box-shadow: var(--shadow-small);
             font-weight: 850;
+            white-space: pre-line;
         }
 
         .metadata-success {
@@ -429,54 +532,187 @@
             position: fixed;
             z-index: 9999;
             inset: 0;
-            background: rgba(10, 10, 10, 0.94);
-            justify-content: center;
+            background: rgba(14, 14, 14, 0.93);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            justify-content: space-between;
             align-items: center;
-            padding: 30px;
+            flex-direction: column;
+            padding: 22px 28px;
+            opacity: 0;
+            transition: opacity 0.22s ease;
+            touch-action: pan-y pinch-zoom;
         }
 
-        .viewer-content {
-            max-width: 90%;
-            max-height: 90%;
-            text-align: center;
+        .photo-viewer.active {
+            opacity: 1;
         }
 
-        .viewer-content img {
+        .viewer-topbar {
+            display: flex;
+            width: 100%;
+            max-width: 1200px;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+            gap: 12px;
+        }
+
+        .viewer-counter-badge {
+            background: #d7ff69;
+            color: var(--ink);
+            border: 2px solid var(--ink);
+            border-radius: 999px;
+            padding: 8px 18px;
+            font-weight: 950;
+            font-size: 14px;
+            box-shadow: 3px 3px 0 var(--ink);
+            letter-spacing: -0.01em;
+            user-select: none;
+        }
+
+        .viewer-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .viewer-action-btn {
+            background: var(--surface);
+            color: var(--ink);
+            border: 2px solid var(--ink);
+            border-radius: 999px;
+            width: 44px;
+            height: 44px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 3px 3px 0 var(--ink);
+            cursor: pointer;
+            text-decoration: none;
+            padding: 0;
+            transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+            flex-shrink: 0;
+        }
+
+        .viewer-action-btn:hover {
+            transform: translate(2px, 2px);
+            box-shadow: 1px 1px 0 var(--ink);
+        }
+
+        .viewer-action-btn.active {
+            background: #d7ff69;
+        }
+
+        .viewer-close-btn {
+            background: #ffd6d6;
+        }
+
+        .viewer-close-btn:hover {
+            background: #ffb3b3;
+        }
+
+        .viewer-stage {
+            position: relative;
+            flex: 1;
+            width: 100%;
+            max-width: 1200px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            margin: 12px 0;
+            touch-action: none;
+        }
+
+        .viewer-image-wrapper {
+            position: relative;
             max-width: 100%;
-            max-height: 80vh;
-            border: 3px solid white;
+            max-height: 78vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.15s ease-out;
+            will-change: transform;
+        }
+
+        .viewer-image-wrapper.zoomed {
+            cursor: grab;
+        }
+
+        .viewer-image-wrapper.zoomed:active {
+            cursor: grabbing;
+        }
+
+        .viewer-thumb-preview {
+            position: absolute;
+            max-width: 100%;
+            max-height: 78vh;
+            border: 3px solid rgba(255, 255, 255, 0.4);
             border-radius: 18px;
             object-fit: contain;
-            box-shadow: 10px 10px 0 rgba(255, 255, 255, 0.2);
+            filter: blur(12px);
+            transform: scale(0.98);
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+            opacity: 1;
         }
 
-        #viewer-caption {
-            color: white;
-            margin-top: 18px;
-            font-size: 16px;
-            font-weight: 900;
+        .viewer-image {
+            max-width: 100%;
+            max-height: 78vh;
+            object-fit: contain;
+            border: 3px solid white;
+            border-radius: 18px;
+            box-shadow: 10px 10px 0 rgba(0, 0, 0, 0.4);
+            opacity: 0;
+            transition: opacity 0.28s ease;
+            user-select: none;
+            -webkit-user-drag: none;
+            display: block;
         }
 
-        .viewer-close {
+        .viewer-spinner {
             position: absolute;
-            top: 22px;
-            right: 30px;
-            background: white;
-            color: var(--ink);
-            font-size: 38px;
-            line-height: 1;
-            padding: 8px 16px;
+            width: 42px;
+            height: 42px;
+            border: 4px solid rgba(255, 255, 255, 0.2);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: viewer-spin 0.75s linear infinite;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        @keyframes viewer-spin {
+            to {
+                transform: rotate(360deg);
+            }
         }
 
         .viewer-nav {
             position: absolute;
             top: 50%;
             transform: translateY(-50%);
-            background: white;
+            background: var(--surface);
             color: var(--ink);
-            font-size: 34px;
-            padding: 14px 19px;
+            border: 2px solid var(--ink);
             border-radius: 50%;
+            width: 52px;
+            height: 52px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 4px 4px 0 var(--ink);
+            cursor: pointer;
+            transition: transform 0.12s ease, box-shadow 0.12s ease;
+            z-index: 100;
+            padding: 0;
+        }
+
+        .viewer-nav:hover {
+            transform: translateY(-50%) translate(2px, 2px);
+            box-shadow: 2px 2px 0 var(--ink);
         }
 
         .viewer-prev {
@@ -487,6 +723,41 @@
             right: 28px;
         }
 
+        .viewer-bottombar {
+            display: flex;
+            width: 100%;
+            max-width: 1200px;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .viewer-caption-wrap {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .viewer-caption {
+            color: white;
+            font-size: 16px;
+            font-weight: 900;
+            text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+        }
+
+        .viewer-hint-text {
+            color: rgba(255, 255, 255, 0.65);
+            font-size: 13px;
+            font-weight: 750;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 6px 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
         .page-actions {
             display: flex;
             gap: 12px;
@@ -494,45 +765,16 @@
             margin-top: 24px;
         }
 
-        @media (max-width: 700px) {
-            nav {
-                border-radius: 24px;
-                align-items: flex-start;
-                flex-direction: column;
-            }
-
-            .nav-links {
-                justify-content: flex-start;
-            }
-
-            .hero {
-                padding: 24px;
-            }
-
-            .gallery {
-                grid-template-columns: 1fr;
-            }
-
-            .viewer-nav {
-                top: auto;
-                bottom: 24px;
-                transform: none;
-            }
-
-            .viewer-prev {
-                left: 28%;
-            }
-
-            .viewer-next {
-                right: 28%;
-            }
-        }
 
         .bulk-preview-container {
             display: grid;
             grid-template-columns: 1fr;
             gap: 18px;
-            margin-top: 22px;
+            margin: 18px 0 18px 0;
+        }
+
+        .bulk-preview-container.grid-multi {
+            grid-template-columns: 1fr 1fr;
         }
 
         .bulk-preview-card {
@@ -570,16 +812,12 @@
             font-size: 16px;
             margin-bottom: 10px;
             word-break: break-word;
-        }
-
-        @media (max-width: 700px) {
-            .bulk-preview-card {
-                grid-template-columns: 1fr;
-            }
-
-            .bulk-image-wrap {
-                height: 240px;
-            }
+            text-overflow: ellipsis;
+            /* white-space: nowrap; */
+            overflow: hidden;
+            display: -webkit-box;
+            -webkit-line-clamp: 4;
+            -webkit-box-orient: vertical;
         }
 
         .filter-sort-bar {
@@ -626,23 +864,6 @@
             box-shadow: 1px 1px 0 var(--ink);
         }
 
-        @media (max-width: 700px) {
-            .filter-sort-bar {
-                width: 100%;
-                align-items: stretch;
-            }
-
-            .filter-group,
-            .filter-sort-bar button,
-            .filter-sort-bar .button-link {
-                width: 100%;
-            }
-
-            select {
-                width: 100%;
-            }
-        }
-
         .pagination-bar {
             display: flex;
             justify-content: center;
@@ -675,6 +896,438 @@
             flex-wrap: wrap;
             /* margin-top: 22px; */
         }
+
+        @media (max-width: 700px) {
+            .page-shell {
+                padding: 16px 14px 48px;
+            }
+
+            nav {
+                border-radius: 20px;
+                padding: 10px 14px;
+                gap: 10px;
+                margin-bottom: 22px;
+                top: 10px;
+                flex-direction: row;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                align-items: center;
+            }
+
+            .brand {
+                font-size: 17px;
+                margin: 0;
+            }
+
+            .brand-text {
+                display: none;
+                font-size: 14px;
+                line-height: 1;
+                width: 34px;
+                /*             	height: 34px; */
+            }
+
+            .nav-links {
+                gap: 8px;
+                justify-content: flex-start;
+            }
+
+            .g-icon {
+                display: contents;
+            }
+
+            .g-text {
+                display: none;
+            }
+
+            .nav-link,
+            .button-link,
+            button {
+                padding: 8px 8px;
+                font-size: 13px;
+                border-radius: 17px;
+                text-align: center;
+                justify-content: center;
+            }
+
+            .user-chip {
+                padding: 7px 11px;
+                font-size: 13px;
+            }
+
+            .hero {
+                padding: 22px 18px;
+                border-radius: 22px;
+                margin-bottom: 20px;
+            }
+
+            .hero::after {
+                width: 120px;
+                height: 120px;
+                right: -30px;
+                top: -30px;
+                border-radius: 30px;
+            }
+
+            h1 {
+                font-size: clamp(28px, 8vw, 42px);
+                line-height: 1;
+                letter-spacing: -0.05em;
+            }
+
+            .hero p,
+            .muted {
+                font-size: 14px;
+            }
+
+            .stats-row {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 14px;
+            }
+
+            .stat-card {
+                width: 40%;
+                /*                 display: flex; */
+                align-items: center;
+                justify-content: space-between;
+                padding: 12px 18px;
+            }
+
+            .stat-number {
+                font-size: 34px;
+            }
+
+            .stat-label {
+                margin-top: 0;
+                font-size: 14px;
+            }
+
+            .gallery {
+                grid-template-columns: 1fr;
+                gap: 18px;
+            }
+
+            .photo-frame img,
+            .photo-card img {
+                height: 280px;
+            }
+
+            .form-card {
+                max-width: 100%;
+                padding: 18px 16px;
+            }
+
+            /*             .bulk-preview-card {
+                grid-template-columns: 1fr;
+                gap: 14px;
+            } */
+
+            .bulk-preview-container.grid-multi {
+                grid-template-columns: 1fr;
+            }
+
+            .bulk-image-wrap {
+                height: 220px;
+            }
+
+            .filter-sort-bar {
+                width: 100%;
+                margin-left: 0;
+                padding: 14px 16px;
+                align-items: stretch;
+            }
+
+            .filter-group,
+            .filter-sort-bar button,
+            .filter-sort-bar .button-link {
+                width: 100%;
+            }
+
+            .button-link {
+                text-align: center;
+            }
+
+            select {
+                width: 100%;
+            }
+
+            .photo-viewer {
+                padding: 14px 12px;
+            }
+
+            .viewer-topbar {
+                gap: 8px;
+            }
+
+            .viewer-counter-badge {
+                padding: 6px 12px;
+                font-size: 13px;
+            }
+
+            .viewer-action-btn {
+                width: 38px;
+                height: 38px;
+            }
+
+            .viewer-action-btn svg {
+                width: 18px;
+                height: 18px;
+            }
+
+            .viewer-image,
+            .viewer-thumb-preview,
+            .viewer-image-wrapper {
+                max-height: 72vh;
+            }
+
+            .viewer-nav {
+                width: 44px;
+                height: 44px;
+                top: 50%;
+                transform: translateY(-50%);
+                bottom: auto;
+            }
+
+            .viewer-nav:hover {
+                transform: translateY(-50%) translate(1px, 1px);
+            }
+
+            .viewer-prev {
+                left: 8px;
+            }
+
+            .viewer-next {
+                right: 8px;
+            }
+
+            .viewer-hint-text {
+                display: none;
+            }
+
+            .viewer-caption {
+                font-size: 14px;
+            }
+        }
+
+        /* ==========================================================================
+           Neo-Brutalist Confirmation Modal / Popover
+           ========================================================================== */
+        .neo-modal-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 100000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .neo-modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .neo-modal-backdrop {
+            position: absolute;
+            inset: 0;
+            background: rgba(17, 17, 17, 0.72);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }
+
+        .neo-modal-box {
+            position: relative;
+            z-index: 2;
+            background: var(--surface);
+            border: 3.5px solid var(--ink);
+            border-radius: 24px;
+            box-shadow: 10px 10px 0 var(--ink);
+            padding: 28px 24px 22px;
+            max-width: 440px;
+            width: 100%;
+            transform: scale(0.92) translateY(14px);
+            transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+
+        .neo-modal-overlay.active .neo-modal-box {
+            transform: scale(1) translateY(0);
+        }
+
+        .neo-modal-badge {
+            display: none !important;
+            position: absolute;
+            top: 16px;
+            right: 18px;
+            display: inline-block;
+            background: #ffe3e3;
+            color: #eb5757;
+            border: 2px solid var(--ink);
+            border-radius: 999px;
+            padding: 4px 10px;
+            font-size: 11px;
+            font-weight: 900;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            box-shadow: 2px 2px 0 var(--ink);
+        }
+
+        .neo-modal-header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 14px;
+        }
+
+        .neo-modal-icon-wrapper {
+            width: 50px;
+            height: 50px;
+            min-width: 50px;
+            border: 2.5px solid var(--ink);
+            border-radius: 15px;
+            background: #ffe3e3;
+            color: var(--danger);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 3px 3px 0 var(--ink);
+            flex-shrink: 0;
+        }
+
+        .neo-modal-icon-wrapper.info {
+            background: #dff5ff;
+            color: var(--accent-2);
+        }
+
+        .neo-modal-title {
+            margin: 0 0 0 0;
+            font-size: 21px;
+            font-weight: 900;
+            letter-spacing: -0.04em;
+            line-height: 1.2;
+            color: var(--ink);
+            padding-right: 90px;
+        }
+
+        .neo-modal-message {
+            margin: 0;
+            color: var(--muted);
+            font-size: 10px;
+            font-weight: 600;
+            /* line-height: 1.5; */
+        }
+
+        .neo-modal-preview {
+            margin: 14px 0 16px;
+            border: 2.5px solid var(--ink);
+            border-radius: 16px;
+            overflow: hidden;
+            background: #eeeeee;
+            max-height: 300px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 4px 4px 0 var(--ink);
+        }
+
+        .neo-modal-preview img {
+            width: 100%;
+            height: 300px;
+            object-fit: cover;
+            display: block;
+        }
+
+        .neo-modal-actions {
+            display: flex;
+            gap: 12px;
+            justify-content: flex-end;
+            align-items: center;
+            margin-top: 20px;
+        }
+
+        .neo-modal-btn {
+            border: 2.5px solid var(--ink);
+            border-radius: 999px;
+            padding: 11px 20px;
+            font-weight: 900;
+            font-size: 14px;
+            cursor: pointer;
+            box-shadow: 4px 4px 0 var(--ink);
+            transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.15s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            font-family: inherit;
+        }
+
+        .neo-modal-btn:hover {
+            transform: translate(2px, 2px);
+            box-shadow: 2px 2px 0 var(--ink);
+        }
+
+        .neo-modal-btn:active {
+            transform: translate(4px, 4px);
+            box-shadow: 0 0 0 var(--ink);
+        }
+
+        .neo-modal-btn.cancel-btn {
+            background: #ffffff;
+            color: var(--ink);
+        }
+
+        .neo-modal-btn.cancel-btn:hover {
+            background: #f0f0f0;
+        }
+
+        .neo-modal-btn.confirm-btn.danger {
+            background: var(--danger);
+            color: #ffffff;
+        }
+
+        .neo-modal-btn.confirm-btn.danger:hover {
+            background: #d84545;
+        }
+
+        .neo-modal-btn.confirm-btn.primary {
+            background: var(--accent);
+            color: #ffffff;
+        }
+
+        .viewer-delete-btn:hover {
+            background: #ffc9c9;
+            color: var(--danger);
+        }
+
+        @media (max-width: 480px) {
+            .neo-modal-box {
+                padding: 22px 18px 18px;
+            }
+
+            .neo-modal-title {
+                padding-right: 0;
+                /* margin-top: 22px; */
+            }
+
+            .neo-modal-badge {
+                top: 14px;
+                right: 14px;
+            }
+
+            .neo-modal-actions {
+                flex-direction: column-reverse;
+                gap: 10px;
+            }
+
+            .neo-modal-btn {
+                width: 100%;
+            }
+        }
     </style>
 </head>
 
@@ -684,12 +1337,31 @@
             <div class="nav-links">
 
                 <a class="brand" href="{% url 'gallery' %}">
-                    <span class="brand-badge">📸</span>
-                    Daily Images
+                    <span class="brand-badge">
+                        <img src="{% static 'img/logo-180.png' %}" width="34" height="34" alt="Daily Images logo">
+                    </span>
+                    <a class="brand-text">Daily Images</a>
                 </a>
                 {% if user.is_authenticated %}
-                <a class="nav-link" href="{% url 'gallery' %}">Gallery</a>
-                <a class="nav-link primary" href="{% url 'upload' %}">Upload</a>
+                <a class="nav-link" href="{% url 'gallery' %}">
+                    <span class="g-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" height="18px" viewBox="0 -960 960 960" width="24px"
+                            fill="#1f1f1f">
+                            <path
+                                d="M360-400h400L622-580l-92 120-62-80-108 140Zm-40 160q-33 0-56.5-23.5T240-320v-480q0-33 23.5-56.5T320-880h480q33 0 56.5 23.5T880-800v480q0 33-23.5 56.5T800-240H320Zm0-80h480v-480H320v480ZM160-80q-33 0-56.5-23.5T80-160v-560h80v560h560v80H160Zm160-720v480-480Z" />
+                        </svg>
+                    </span>
+                    <span class="g-text">Gallery</span>
+                </a>
+                <a class="nav-link primary" href="{% url 'upload' %}">
+                    <span class="g-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" height="18px" viewBox="0 -960 960 960" width="24px"
+                            fill="#1f1f1f">
+                            <path
+                                d="M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" />
+                        </svg> </span>
+                    <span class="g-text">Upload</span>
+                </a>
                 {% endif %}
             </div>
 
@@ -700,14 +1372,33 @@
                     {{ user.username }}
                 </span>
 
-                <form method="POST" action="{% url 'logout' %}" style="display: inline;">
+                <form method="POST" action="{% url 'logout' %}" style="display: inline;"
+                    data-confirm="Are you sure you want to end your session?" data-confirm-title="Log out?"
+                    data-confirm-kicker="SESSION" data-confirm-btn="Log Out" data-confirm-cancel="Stay Logged In"
+                    data-confirm-danger="false">
                     {% csrf_token %}
                     <button type="submit" class="logout-button">
-                        Logout
+                        <span class="g-icon">
+                            <svg xmlns="http://www.w3.org/2000/svg" height="18px" viewBox="0 -960 960 960" width="24px"
+                                fill="#1f1f1f">
+                                <path
+                                    d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h280v80H200v560h280v80H200Zm440-160-55-58 102-102H360v-80h327L585-622l55-58 200 200-200 200Z" />
+                            </svg>
+                        </span>
+                        <span class="g-text">Logout</span>
                     </button>
                 </form>
                 {% else %}
-                <a class="nav-link primary" href="{% url 'login' %}">Login</a>
+                <a class="nav-link primary" href="{% url 'login' %}">
+                    <span class="g-icon">
+                        <svg xmlns="http://www.w3.org/2000/svg" height="18px" viewBox="0 -960 960 960" width="24px"
+                            fill="#1f1f1f">
+                            <path
+                                d="M480-120v-80h280v-560H480v-80h280q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H480Zm-80-160-55-58 102-102H120v-80h327L345-622l55-58 200 200-200 200Z" />
+                        </svg>
+                    </span>
+                    <span class="g-text">Login</span>
+                </a>
                 {% endif %}
             </div>
         </nav>
@@ -715,6 +1406,252 @@
         {% block content %}
         {% endblock %}
     </div>
+
+    <!-- Neo-Brutalist Confirmation Popover / Modal -->
+    <div id="neo-confirm-modal" class="neo-modal-overlay" role="dialog" aria-modal="true"
+        aria-labelledby="neo-modal-title" style="display: none;">
+        <div class="neo-modal-backdrop"></div>
+        <div class="neo-modal-box">
+            <div class="neo-modal-badge" id="neo-modal-kicker">DELETE WARNING</div>
+
+            <div class="neo-modal-header">
+                <div class="neo-modal-icon-wrapper" id="neo-modal-icon-wrap">
+                    <svg id="neo-modal-icon-danger" xmlns="http://www.w3.org/2000/svg" height="26px"
+                        viewBox="0 -960 960 960" fill="currentColor">
+                        <path
+                            d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z" />
+                    </svg>
+                    <svg id="neo-modal-icon-info" xmlns="http://www.w3.org/2000/svg" height="26px"
+                        viewBox="0 -960 960 960" fill="currentColor" style="display: none;">
+                        <path
+                            d="M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Zm0-320Z" />
+                    </svg>
+                </div>
+                <div>
+                    <h3 id="neo-modal-title" class="neo-modal-title">Delete this photo?</h3>
+                    <p id="neo-modal-message" class="neo-modal-message">This action cannot be undone. This image will be
+                        permanently removed.</p>
+                </div>
+            </div>
+
+            <div id="neo-modal-preview-wrapper" class="neo-modal-preview" style="display: none;">
+                <img id="neo-modal-preview-img" src="" alt="Photo preview" />
+            </div>
+
+            <div class="neo-modal-actions">
+                <button type="button" id="neo-modal-cancel" class="neo-modal-btn cancel-btn">
+                    Nevermind
+                </button>
+                <button type="button" id="neo-modal-confirm" class="neo-modal-btn confirm-btn danger">
+                    <svg xmlns="http://www.w3.org/2000/svg" height="18px" viewBox="0 -960 960 960" fill="currentColor">
+                        <path
+                            d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z" />
+                    </svg>
+                    <span id="neo-modal-confirm-text">Yes, Delete</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.NeoConfirm = (function () {
+            let modalEl = null;
+            let titleEl = null;
+            let messageEl = null;
+            let kickerEl = null;
+            let iconDanger = null;
+            let iconInfo = null;
+            let iconWrap = null;
+            let previewWrap = null;
+            let previewImg = null;
+            let cancelBtn = null;
+            let confirmBtn = null;
+            let confirmText = null;
+            let currentResolve = null;
+
+            function init() {
+                modalEl = document.getElementById("neo-confirm-modal");
+                if (!modalEl) return;
+                titleEl = document.getElementById("neo-modal-title");
+                messageEl = document.getElementById("neo-modal-message");
+                kickerEl = document.getElementById("neo-modal-kicker");
+                iconDanger = document.getElementById("neo-modal-icon-danger");
+                iconInfo = document.getElementById("neo-modal-icon-info");
+                iconWrap = document.getElementById("neo-modal-icon-wrap");
+                previewWrap = document.getElementById("neo-modal-preview-wrapper");
+                previewImg = document.getElementById("neo-modal-preview-img");
+                cancelBtn = document.getElementById("neo-modal-cancel");
+                confirmBtn = document.getElementById("neo-modal-confirm");
+                confirmText = document.getElementById("neo-modal-confirm-text");
+
+                cancelBtn.addEventListener("click", closeReject);
+                const backdrop = modalEl.querySelector(".neo-modal-backdrop");
+                if (backdrop) backdrop.addEventListener("click", closeReject);
+
+                confirmBtn.addEventListener("click", closeAccept);
+
+                document.addEventListener("keydown", function (e) {
+                    if (!modalEl || !modalEl.classList.contains("active")) return;
+                    if (e.key === "Escape") {
+                        e.preventDefault();
+                        closeReject();
+                    }
+                });
+            }
+
+            function open(options = {}) {
+                if (!modalEl) init();
+                if (!modalEl) return Promise.resolve(window.confirm(options.message || "Are you sure?"));
+
+                const title = options.title || "Delete this photo?";
+                const message = options.message || "This action cannot be undone. This image will be permanently removed.";
+                const isDanger = options.danger !== false;
+                const kicker = options.kicker || (isDanger ? "DELETE WARNING" : "CONFIRM ACTION");
+                const buttonText = options.confirmText || (isDanger ? "Yes, Delete" : "Confirm");
+                const cancelButtonText = options.cancelText || "Nevermind";
+                const imgSrc = options.imageSrc || null;
+
+                titleEl.textContent = title;
+                messageEl.textContent = message;
+                kickerEl.textContent = kicker;
+                confirmText.textContent = buttonText;
+                cancelBtn.textContent = cancelButtonText;
+
+                if (isDanger) {
+                    iconWrap.className = "neo-modal-icon-wrapper";
+                    iconDanger.style.display = "block";
+                    iconInfo.style.display = "none";
+                    confirmBtn.className = "neo-modal-btn confirm-btn danger";
+                    kickerEl.style.background = "#ffe3e3";
+                    kickerEl.style.color = "#eb5757";
+                } else {
+                    iconWrap.className = "neo-modal-icon-wrapper info";
+                    iconDanger.style.display = "none";
+                    iconInfo.style.display = "block";
+                    confirmBtn.className = "neo-modal-btn confirm-btn primary";
+                    kickerEl.style.background = "#dff5ff";
+                    kickerEl.style.color = "#111111";
+                }
+
+                if (imgSrc) {
+                    previewImg.src = imgSrc;
+                    previewWrap.style.display = "flex";
+                } else {
+                    previewWrap.style.display = "none";
+                    previewImg.src = "";
+                }
+
+                modalEl.style.display = "flex";
+                void modalEl.offsetWidth;
+                modalEl.classList.add("active");
+
+                cancelBtn.focus();
+
+                return new Promise((resolve) => {
+                    currentResolve = resolve;
+                });
+            }
+
+            function closeAccept() {
+                if (!modalEl) return;
+                modalEl.classList.remove("active");
+                setTimeout(() => {
+                    modalEl.style.display = "none";
+                }, 200);
+                if (currentResolve) {
+                    currentResolve(true);
+                    currentResolve = null;
+                }
+            }
+
+            function closeReject() {
+                if (!modalEl) return;
+                modalEl.classList.remove("active");
+                setTimeout(() => {
+                    modalEl.style.display = "none";
+                }, 200);
+                if (currentResolve) {
+                    currentResolve(false);
+                    currentResolve = null;
+                }
+            }
+
+            return {
+                open: open,
+                init: init
+            };
+        })();
+
+        document.addEventListener("DOMContentLoaded", function () {
+            window.NeoConfirm.init();
+
+            // Intercept form submissions requiring confirmation
+            document.addEventListener("submit", function (e) {
+                const form = e.target;
+                if (!form || form.dataset.confirmed === "true") return;
+
+                const submitter = e.submitter;
+                const isDeleteAction = form.action.includes("/delete/") ||
+                    (submitter && submitter.classList.contains("delete-button")) ||
+                    form.classList.contains("action-form");
+                const hasConfirmAttr = form.hasAttribute("data-confirm") ||
+                    (submitter && submitter.hasAttribute("data-confirm"));
+
+                if (isDeleteAction || hasConfirmAttr) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+
+                    const isDanger = form.hasAttribute("data-confirm-danger") ?
+                        form.getAttribute("data-confirm-danger") === "true" :
+                        isDeleteAction;
+
+                    const title = form.getAttribute("data-confirm-title") ||
+                        (submitter && submitter.getAttribute("data-confirm-title")) ||
+                        (isDanger ? "Delete this photo?" : "Confirm action");
+
+                    const message = form.getAttribute("data-confirm") ||
+                        (submitter && submitter.getAttribute("data-confirm")) ||
+                        (isDanger ? "This action cannot be undone. This image will be permanently removed from your gallery." : "Are you sure you want to proceed?");
+
+                    const kicker = form.getAttribute("data-confirm-kicker") ||
+                        (submitter && submitter.getAttribute("data-confirm-kicker")) ||
+                        (isDanger ? "DELETE WARNING" : "CONFIRM ACTION");
+
+                    const confirmBtnText = form.getAttribute("data-confirm-btn") ||
+                        (submitter && submitter.getAttribute("data-confirm-btn")) ||
+                        (isDanger ? "Yes, Delete" : "Confirm");
+
+                    const cancelBtnText = form.getAttribute("data-confirm-cancel") ||
+                        (submitter && submitter.getAttribute("data-confirm-cancel")) ||
+                        "Nevermind";
+
+                    // Look for closest image preview thumbnail
+                    const card = form.closest(".photo-card") || form.closest(".card") || form.closest(".edit-card");
+                    const img = card ? card.querySelector("img") : null;
+                    const imgSrc = isDanger && img ? img.src : null;
+
+                    window.NeoConfirm.open({
+                        title: title,
+                        message: message,
+                        kicker: kicker,
+                        danger: isDanger,
+                        imageSrc: imgSrc,
+                        confirmText: confirmBtnText,
+                        cancelText: cancelBtnText
+                    }).then(function (confirmed) {
+                        if (confirmed) {
+                            form.dataset.confirmed = "true";
+                            if (typeof form.requestSubmit === "function") {
+                                form.requestSubmit(submitter);
+                            } else {
+                                form.submit();
+                            }
+                        }
+                    });
+                }
+            }, true);
+        });
+    </script>
 </body>
 
 </html>

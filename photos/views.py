@@ -1,21 +1,22 @@
 from datetime import datetime
 import json
+import os
+from io import BytesIO
 
 from django.db.models.functions import ExtractYear
 from django.contrib.auth.decorators import login_required
-from django.db.models import Max
-from django.http import JsonResponse
+from django.db.models import Max, Q
+from django.http import JsonResponse, FileResponse, Http404, HttpResponseNotModified
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
+from django.utils.http import http_date
+from django.views.static import was_modified_since
 from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
 from django.conf import settings
-from django.http import FileResponse, Http404
 from PIL import Image, ImageOps
 from PIL.ExifTags import TAGS
 from pillow_heif import register_heif_opener
-from io import BytesIO
-import os
 
 register_heif_opener()
 
@@ -189,6 +190,8 @@ def upload_view(request):
             if is_heic_file(uploaded_image):
                 image_to_save = convert_heic_to_jpeg(uploaded_image)
                 was_converted = True
+            else:
+                image_to_save = optimize_uploaded_image(uploaded_image)
             
             thumbnail_file = create_thumbnail(image_to_save)
             
@@ -325,9 +328,44 @@ def convert_heic_to_jpeg(uploaded_file):
 
     return ContentFile(output.read(), name=new_name)
 
-def create_thumbnail(image_file, size=(500, 500)):
+
+def optimize_uploaded_image(uploaded_file, max_dimension=2560):
     """
-    Create a thumbnail for gallery display.
+    Ensure the image is oriented correctly and optimized for web viewing.
+    Downscales images larger than max_dimension while maintaining high fidelity.
+    """
+    try:
+        uploaded_file.seek(0)
+        image = Image.open(uploaded_file)
+        image = ImageOps.exif_transpose(image)
+
+        orig_w, orig_h = image.size
+        needs_downscale = orig_w > max_dimension or orig_h > max_dimension
+
+        if needs_downscale:
+            image.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
+
+        if image.mode not in ("RGB", "L"):
+            image = image.convert("RGB")
+
+        output = BytesIO()
+        image.save(output, format="JPEG", quality=88, optimize=True)
+        output.seek(0)
+
+        original_name = os.path.splitext(uploaded_file.name)[0]
+        new_name = f"{original_name}.jpg"
+        uploaded_file.seek(0)
+
+        return ContentFile(output.read(), name=new_name)
+    except Exception as error:
+        print("Image optimization error:", error)
+        uploaded_file.seek(0)
+        return uploaded_file
+
+
+def create_thumbnail(image_file, size=(600, 600)):
+    """
+    Create a crisp thumbnail for gallery display.
     Applies EXIF orientation first so phone photos are not rotated incorrectly.
     """
     image_file.seek(0)
@@ -340,13 +378,13 @@ def create_thumbnail(image_file, size=(500, 500)):
     if image.mode not in ("RGB", "L"):
         image = image.convert("RGB")
 
-    image.thumbnail(size)
+    image.thumbnail(size, Image.Resampling.LANCZOS)
 
     output = BytesIO()
-    image.save(output, format="JPEG", quality=80, optimize=True)
+    image.save(output, format="JPEG", quality=82, optimize=True)
     output.seek(0)
 
-    base_name = image_file.name.rsplit(".", 1)[0]
+    base_name = os.path.splitext(image_file.name)[0]
     thumbnail_name = "thumb_" + base_name + ".jpg"
 
     image_file.seek(0)
@@ -357,20 +395,13 @@ def create_thumbnail(image_file, size=(500, 500)):
 def protected_media_view(request, path):
     normalized_path = path.replace("\\", "/")
 
-    photo = Photo.objects.filter(
+    photo_exists = Photo.objects.filter(
         user=request.user
     ).filter(
-        image=normalized_path
-    ).first()
+        Q(image=normalized_path) | Q(thumbnail=normalized_path)
+    ).exists()
 
-    if not photo:
-        photo = Photo.objects.filter(
-            user=request.user
-        ).filter(
-            thumbnail=normalized_path
-        ).first()
-
-    if not photo:
+    if not photo_exists:
         raise Http404("File not found")
 
     full_path = os.path.join(settings.MEDIA_ROOT, normalized_path)
@@ -378,4 +409,39 @@ def protected_media_view(request, path):
     if not os.path.exists(full_path):
         raise Http404("File not found")
 
-    return FileResponse(open(full_path, "rb"))
+    stat = os.stat(full_path)
+    mtime = stat.st_mtime
+    size = stat.st_size
+    etag = f'"{int(mtime)}-{size}"'
+
+    # Check client caching headers (ETag / If-None-Match)
+    if_none_match = request.META.get("HTTP_IF_NONE_MATCH")
+    if if_none_match and if_none_match == etag:
+        return HttpResponseNotModified()
+
+    # Check client caching headers (If-Modified-Since)
+    if_modified_since = request.META.get("HTTP_IF_MODIFIED_SINCE")
+    if if_modified_since and not was_modified_since(if_modified_since, mtime):
+        return HttpResponseNotModified()
+
+    response = FileResponse(open(full_path, "rb"))
+    response["Last-Modified"] = http_date(mtime)
+    response["ETag"] = etag
+    response["Cache-Control"] = "private, max-age=2592000, stale-while-revalidate=604800"
+    return response
+
+
+@login_required
+def download_photo_view(request, photo_id):
+    photo = get_object_or_404(Photo, id=photo_id, user=request.user)
+
+    full_path = os.path.join(settings.MEDIA_ROOT, photo.image.name)
+
+    if not os.path.exists(full_path):
+        raise Http404("File not found")
+
+    ext = os.path.splitext(photo.original_filename or photo.image.name)[1] or ".jpg"
+    download_name = f"{photo.user.username}_{photo.taken_at.strftime('%d-%m-%Y_%H-%M')}{ext}"
+
+    response = FileResponse(open(full_path, "rb"), as_attachment=True, filename=download_name)
+    return response

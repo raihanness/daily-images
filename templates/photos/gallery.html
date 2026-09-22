@@ -5,7 +5,7 @@
 <section class="hero">
     <span class="hero-kicker">PRIVATE PHOTO VAULT</span>
 
-    <h1>Your daily image board.</h1>
+    <h1>Your daily image(s) board.</h1>
 
     <p>
         Sort by date, filter by year, or click any image to open the viewer.
@@ -58,11 +58,27 @@
 {% if photos %}
 <div class="gallery" id="photo-gallery">
     {% for photo in photos %}
-    <div class="card photo-card" data-photo-id="{{ photo.id }}">
+    <div class="card photo-card" 
+        data-photo-id="{{ photo.id }}" 
+        data-full-image="{{ photo.image.url }}" 
+        data-thumb-image="{% if photo.thumbnail %}{{ photo.thumbnail.url }}{% else %}{{ photo.image.url }}{% endif %}"
+        data-taken-at="{{ photo.taken_at|date:'F d, Y' }} at {{ photo.taken_at|time:'H:i' }}" 
+        data-download-url="{% url 'download_photo' photo.id %}" 
+        data-edit-url="{% url 'edit_photo' photo.id %}" 
+        data-delete-url="{% url 'delete_photo' photo.id %}"
+        data-meta="{% if photo.metadata_found %}Metadata{% else %}Manual / edited{% endif %}"
+        data-is-manual="{% if not photo.metadata_found %}true{% else %}false{% endif %}"
+        data-converted="{% if photo.was_converted %}HEIC -> JPG{% endif %}"
+        tabindex="0"
+        role="button"
+        aria-label="View photo taken {{ photo.taken_at|date:'F d, Y' }} at {{ photo.taken_at|time:'H:i' }}">
+        
         <div class="photo-frame">
             <img src="{% if photo.thumbnail %}{{ photo.thumbnail.url }}{% else %}{{ photo.image.url }}{% endif %}"
-                alt="Uploaded selfie" class="gallery-image" data-full-image="{{ photo.image.url }}"
-                data-taken-at="{{ photo.taken_at|date:'F d, Y' }} at {{ photo.taken_at|time:'H:i' }}" loading="lazy">
+                alt="Photo taken {{ photo.taken_at|date:'F d, Y' }}" 
+                class="gallery-image"
+                decoding="async"
+                {% if forloop.counter <= 6 %}fetchpriority="high" loading="eager"{% else %}loading="lazy"{% endif %}>
         </div>
 
         <div class="photo-meta">
@@ -89,18 +105,26 @@
         </div>
 
         <div class="photo-actions">
-            <a class="button-link" href="{% url 'edit_photo' photo.id %}">
-                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960">
+            <a class="button-link action-link" href="{% url 'edit_photo' photo.id %}" title="Edit photo date/time">
+                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor">
                     <path
                         d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z" />
                 </svg>
             </a>
+        
+            <a class="button-link action-link" href="{% url 'download_photo' photo.id %}" download title="Download image">
+                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor">
+                    <path
+                        d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z" />
+                </svg>
+            </a>
 
-            <form method="POST" action="{% url 'delete_photo' photo.id %}"
-                onsubmit="return confirm('Are you sure you want to delete this photo?');">
+            <form method="POST" action="{% url 'delete_photo' photo.id %}" class="action-form"
+                data-confirm="This photo will be permanently removed from your gallery."
+                data-confirm-title="Delete this photo?">
                 {% csrf_token %}
-                <button type="submit" class="delete-button">
-                    <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960">
+                <button type="submit" class="delete-button action-btn" title="Delete photo" aria-label="Delete photo">
+                    <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor">
                         <path
                             d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z" />
                     </svg>
@@ -144,103 +168,488 @@
 </div>
 {% endif %}
 
-<div id="photo-viewer" class="photo-viewer">
-    <button id="viewer-close" class="viewer-close">&times;</button>
+<div id="photo-viewer" class="photo-viewer" role="dialog" aria-modal="true" aria-label="Photo Viewer" style="display: none;">
+    <!-- Top Floating Toolbar -->
+    <div class="viewer-topbar">
+        <div class="viewer-counter-badge" id="viewer-counter">1 / 1</div>
 
-    <button id="viewer-prev" class="viewer-nav viewer-prev">
-        &#10094;
-    </button>
+        <div class="viewer-actions">
+            <!-- Zoom toggle -->
+            <button id="viewer-zoom" class="viewer-action-btn" type="button" title="Toggle Zoom (Z or Space)" aria-label="Toggle Zoom">
+                <svg id="zoom-icon-in" xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor">
+                    <path d="M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400Zm-40-140h80v-80h80v-80h-80v-80h-80v80h-80v80h80v80Z"/>
+                </svg>
+                <svg id="zoom-icon-out" xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor" style="display:none;">
+                    <path d="M784-120 532-372q-30 24-69 38t-83 14q-109 0-184.5-75.5T120-580q0-109 75.5-184.5T380-840q109 0 184.5 75.5T640-580q0 44-14 83t-38 69l252 252-56 56ZM380-400q75 0 127.5-52.5T560-580q0-75-52.5-127.5T380-760q-75 0-127.5 52.5T200-580q0 75 52.5 127.5T380-400ZM260-540h240v-80H260v80Z"/>
+                </svg>
+            </button>
 
-    <div class="viewer-content">
-        <img id="viewer-image" src="" alt="Photo preview">
-        <p id="viewer-caption"></p>
+            <!-- Edit Photo Date -->
+            <a id="viewer-edit" class="viewer-action-btn" href="#" title="Edit Photo Date" aria-label="Edit Photo Date">
+                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor">
+                    <path d="M200-200h57l391-391-57-57-391 391v57Zm-80 80v-170l528-527q12-11 26.5-17t30.5-6q16 0 31 6t26 18l55 56q12 11 17.5 26t5.5 30q0 16-5.5 30.5T817-647L290-120H120Zm640-584-56-56 56 56Zm-141 85-28-29 57 57-29-28Z"/>
+                </svg>
+            </a>
+
+            <!-- Download Photo -->
+            <a id="viewer-download" class="viewer-action-btn" href="#" download title="Download Photo" aria-label="Download Photo">
+                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor">
+                    <path d="M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z"/>
+                </svg>
+            </a>
+
+            <!-- Delete Photo -->
+            <button id="viewer-delete" class="viewer-action-btn viewer-delete-btn" type="button" title="Delete Photo" aria-label="Delete Photo">
+                <svg xmlns="http://www.w3.org/2000/svg" height="20px" viewBox="0 -960 960 960" fill="currentColor">
+                    <path d="M280-120q-33 0-56.5-23.5T200-200v-520h-40v-80h200v-40h240v40h200v80h-40v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM360-280h80v-360h-80v360Zm160 0h80v-360h-80v360ZM280-720v520-520Z"/>
+                </svg>
+            </button>
+
+            <!-- Close Viewer -->
+            <button id="viewer-close" class="viewer-action-btn viewer-close-btn" type="button" title="Close (Escape)" aria-label="Close Viewer">
+                <svg xmlns="http://www.w3.org/2000/svg" height="22px" viewBox="0 -960 960 960" fill="currentColor">
+                    <path d="m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z"/>
+                </svg>
+            </button>
+        </div>
     </div>
 
-    <button id="viewer-next" class="viewer-nav viewer-next">
-        &#10095;
+    <!-- Navigation Arrow Buttons -->
+    <button id="viewer-prev" class="viewer-nav viewer-prev" type="button" aria-label="Previous image" title="Previous (← / A)">
+        <svg xmlns="http://www.w3.org/2000/svg" height="28px" viewBox="0 -960 960 960" fill="currentColor">
+            <path d="M560-240 320-480l240-240 56 56-184 184 184 184-56 56Z"/>
+        </svg>
     </button>
+
+    <div class="viewer-stage" id="viewer-stage">
+        <div class="viewer-image-wrapper" id="viewer-wrapper">
+            <!-- Loading Spinner -->
+            <div id="viewer-spinner" class="viewer-spinner" aria-hidden="true"></div>
+            <!-- Blurry thumbnail preview for 0ms perceived lag -->
+            <img id="viewer-thumb-preview" class="viewer-thumb-preview" src="" alt="Thumbnail placeholder">
+            <!-- Crisp full image -->
+            <img id="viewer-image" class="viewer-image" src="" alt="Photo preview">
+        </div>
+    </div>
+
+    <button id="viewer-next" class="viewer-nav viewer-next" type="button" aria-label="Next image" title="Next (→ / D)">
+        <svg xmlns="http://www.w3.org/2000/svg" height="28px" viewBox="0 -960 960 960" fill="currentColor">
+            <path d="M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z"/>
+        </svg>
+    </button>
+
+    <!-- Bottom Caption Bar -->
+    <div class="viewer-bottombar">
+        <div class="viewer-caption-wrap">
+            <span id="viewer-caption" class="viewer-caption"></span>
+            <span id="viewer-meta-pill" class="source-pill" style="display: none;"></span>
+            <span id="viewer-conv-pill" class="source-pill manual" style="display: none;"></span>
+        </div>
+        <div class="viewer-hint-text">← → keys or swipe &bull; Double-click / Z to zoom</div>
+    </div>
 </div>
 
 <script>
-    const galleryImages = Array.from(document.querySelectorAll(".gallery-image"));
+    const photoCards = Array.from(document.querySelectorAll(".photo-card"));
     const photoViewer = document.getElementById("photo-viewer");
+    const viewerStage = document.getElementById("viewer-stage");
+    const viewerWrapper = document.getElementById("viewer-wrapper");
     const viewerImage = document.getElementById("viewer-image");
+    const viewerThumbPreview = document.getElementById("viewer-thumb-preview");
+    const viewerSpinner = document.getElementById("viewer-spinner");
     const viewerCaption = document.getElementById("viewer-caption");
+    const viewerMetaPill = document.getElementById("viewer-meta-pill");
+    const viewerConvPill = document.getElementById("viewer-conv-pill");
+    const viewerCounter = document.getElementById("viewer-counter");
     const viewerClose = document.getElementById("viewer-close");
     const viewerPrev = document.getElementById("viewer-prev");
     const viewerNext = document.getElementById("viewer-next");
+    const viewerDownload = document.getElementById("viewer-download");
+    const viewerDelete = document.getElementById("viewer-delete");
+    const viewerEdit = document.getElementById("viewer-edit");
+    const viewerZoom = document.getElementById("viewer-zoom");
+    const zoomIconIn = document.getElementById("zoom-icon-in");
+    const zoomIconOut = document.getElementById("zoom-icon-out");
 
     let currentImageIndex = 0;
+    let isZoomed = false;
+    let activeLoadId = 0;
+    const preloadedImages = new Set();
+    let lastActiveTriggerElement = null;
 
-    function openPhotoViewer(index) {
+    // Predictive Preloading
+    function preloadImage(url) {
+        if (!url || preloadedImages.has(url)) return;
+        preloadedImages.add(url);
+        const img = new Image();
+        img.src = url;
+    }
+
+    function preloadAdjacentImages(index) {
+        if (!photoCards.length) return;
+        const total = photoCards.length;
+        const offsets = [1, -1, 2, -2];
+        offsets.forEach(offset => {
+            const targetIndex = (index + offset + total) % total;
+            const targetCard = photoCards[targetIndex];
+            if (targetCard) {
+                const fullUrl = targetCard.dataset.fullImage;
+                preloadImage(fullUrl);
+            }
+        });
+    }
+
+    function setZoom(zoomed) {
+        isZoomed = zoomed;
+        if (isZoomed) {
+            viewerWrapper.classList.add("zoomed");
+            viewerZoom.classList.add("active");
+            if (zoomIconIn) zoomIconIn.style.display = "none";
+            if (zoomIconOut) zoomIconOut.style.display = "inline-block";
+            viewerWrapper.style.transform = "scale(1.85)";
+        } else {
+            viewerWrapper.classList.remove("zoomed");
+            viewerZoom.classList.remove("active");
+            if (zoomIconIn) zoomIconIn.style.display = "inline-block";
+            if (zoomIconOut) zoomIconOut.style.display = "none";
+            viewerWrapper.style.transform = "";
+        }
+    }
+
+    function openPhotoViewer(index, triggerElement) {
+        if (!photoCards.length || index < 0 || index >= photoCards.length) return;
+
         currentImageIndex = index;
+        if (triggerElement) {
+            lastActiveTriggerElement = triggerElement;
+        }
 
-        const selectedImage = galleryImages[currentImageIndex];
+        const card = photoCards[currentImageIndex];
+        const fullImageUrl = card.dataset.fullImage;
+        const thumbImageUrl = card.dataset.thumbImage;
+        const takenAt = card.dataset.takenAt;
+        const downloadUrl = card.dataset.downloadUrl;
+        const editUrl = card.dataset.editUrl;
+        const metaText = card.dataset.meta;
+        const isManual = card.dataset.isManual === "true";
+        const convertedText = card.dataset.converted;
 
-        viewerImage.src = selectedImage.dataset.fullImage;
-        viewerCaption.textContent = selectedImage.dataset.takenAt;
+        // Reset zoom state
+        setZoom(false);
 
-        photoViewer.style.display = "flex";
-        document.body.style.overflow = "hidden";
+        // Update toolbar & caption
+        if (viewerCounter) viewerCounter.textContent = `${currentImageIndex + 1} / ${photoCards.length}`;
+        if (viewerCaption) viewerCaption.textContent = takenAt || "";
+        
+        if (viewerDownload) {
+            if (downloadUrl) {
+                viewerDownload.href = downloadUrl;
+                viewerDownload.style.display = "inline-flex";
+            } else {
+                viewerDownload.style.display = "none";
+            }
+        }
+
+        if (viewerEdit) {
+            if (editUrl) {
+                viewerEdit.href = editUrl;
+                viewerEdit.style.display = "inline-flex";
+            } else {
+                viewerEdit.style.display = "none";
+            }
+        }
+
+        if (viewerMetaPill) {
+            if (metaText) {
+                viewerMetaPill.textContent = metaText;
+                viewerMetaPill.style.display = "inline-flex";
+                viewerMetaPill.className = "source-pill" + (isManual ? " manual" : "");
+            } else {
+                viewerMetaPill.style.display = "none";
+            }
+        }
+
+        if (viewerConvPill) {
+            if (convertedText) {
+                viewerConvPill.textContent = convertedText;
+                viewerConvPill.style.display = "inline-flex";
+            } else {
+                viewerConvPill.style.display = "none";
+            }
+        }
+
+        // Show viewer modal
+        if (photoViewer.style.display !== "flex") {
+            photoViewer.style.display = "flex";
+            requestAnimationFrame(() => {
+                photoViewer.classList.add("active");
+            });
+            document.body.style.overflow = "hidden";
+        }
+
+        // Instant thumbnail placeholder preview
+        viewerThumbPreview.src = thumbImageUrl || fullImageUrl;
+        viewerThumbPreview.style.opacity = "1";
+
+        // Asynchronous full image load with race condition prevention
+        const thisLoadId = ++activeLoadId;
+        viewerSpinner.style.display = "block";
+        viewerImage.style.opacity = "0";
+
+        const highResLoader = new Image();
+        highResLoader.onload = function () {
+            if (thisLoadId !== activeLoadId) return; // Stale load from rapid navigation
+            viewerImage.src = fullImageUrl;
+            viewerImage.style.opacity = "1";
+            viewerThumbPreview.style.opacity = "0";
+            viewerSpinner.style.display = "none";
+        };
+        highResLoader.onerror = function () {
+            if (thisLoadId !== activeLoadId) return;
+            viewerSpinner.style.display = "none";
+            viewerImage.src = fullImageUrl;
+            viewerImage.style.opacity = "1";
+        };
+        highResLoader.src = fullImageUrl;
+
+        // Preload adjacent images
+        preloadAdjacentImages(currentImageIndex);
     }
 
     function closePhotoViewer() {
-        photoViewer.style.display = "none";
-        viewerImage.src = "";
-        document.body.style.overflow = "";
+        photoViewer.classList.remove("active");
+        setTimeout(() => {
+            photoViewer.style.display = "none";
+            viewerImage.src = "";
+            viewerThumbPreview.src = "";
+            setZoom(false);
+            document.body.style.overflow = "";
+            if (lastActiveTriggerElement) {
+                lastActiveTriggerElement.focus();
+            }
+        }, 180);
     }
 
     function showPreviousImage() {
-        currentImageIndex--;
-
-        if (currentImageIndex < 0) {
-            currentImageIndex = galleryImages.length - 1;
-        }
-
+        if (!photoCards.length) return;
+        currentImageIndex = (currentImageIndex - 1 + photoCards.length) % photoCards.length;
         openPhotoViewer(currentImageIndex);
     }
 
     function showNextImage() {
-        currentImageIndex++;
-
-        if (currentImageIndex >= galleryImages.length) {
-            currentImageIndex = 0;
-        }
-
+        if (!photoCards.length) return;
+        currentImageIndex = (currentImageIndex + 1) % photoCards.length;
         openPhotoViewer(currentImageIndex);
     }
 
-    galleryImages.forEach(function (image, index) {
-        image.addEventListener("click", function () {
-            openPhotoViewer(index);
+    // Attach card event listeners
+    photoCards.forEach((card, index) => {
+        card.addEventListener("click", function (e) {
+            // If click was inside action buttons/form, do not open viewer
+            if (e.target.closest(".photo-actions")) return;
+            openPhotoViewer(index, card);
+        });
+
+        card.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" || e.key === " ") {
+                if (e.target.closest(".photo-actions")) return;
+                e.preventDefault();
+                openPhotoViewer(index, card);
+            }
         });
     });
 
-    viewerClose.addEventListener("click", closePhotoViewer);
-    viewerPrev.addEventListener("click", showPreviousImage);
-    viewerNext.addEventListener("click", showNextImage);
+    if (viewerClose) viewerClose.addEventListener("click", closePhotoViewer);
+    if (viewerPrev) viewerPrev.addEventListener("click", showPreviousImage);
+    if (viewerNext) viewerNext.addEventListener("click", showNextImage);
+    if (viewerZoom) viewerZoom.addEventListener("click", () => setZoom(!isZoomed));
 
-    photoViewer.addEventListener("click", function (event) {
-        if (event.target === photoViewer) {
-            closePhotoViewer();
-        }
-    });
+    if (viewerDelete) {
+        viewerDelete.addEventListener("click", function () {
+            if (!photoCards.length || currentImageIndex < 0 || currentImageIndex >= photoCards.length) return;
+            const card = photoCards[currentImageIndex];
+            const deleteUrl = card.dataset.deleteUrl;
+            const thumbUrl = card.dataset.thumbImage;
+            const takenAt = card.dataset.takenAt;
 
-    document.addEventListener("keydown", function (event) {
-        if (photoViewer.style.display !== "flex") {
-            return;
-        }
+            if (window.NeoConfirm && deleteUrl) {
+                window.NeoConfirm.open({
+                    title: "Delete this photo?",
+                    message: `This photo (${takenAt || "selected photo"}) will be permanently removed from your gallery.`,
+                    danger: true,
+                    imageSrc: thumbUrl,
+                    confirmText: "Yes, Delete",
+                    cancelText: "Nevermind"
+                }).then(function (confirmed) {
+                    if (confirmed) {
+                        const form = document.createElement("form");
+                        form.method = "POST";
+                        form.action = deleteUrl;
+                        const csrf = document.querySelector("[name=csrfmiddlewaretoken]");
+                        if (csrf) {
+                            const input = document.createElement("input");
+                            input.type = "hidden";
+                            input.name = "csrfmiddlewaretoken";
+                            input.value = csrf.value;
+                            form.appendChild(input);
+                        }
+                        document.body.appendChild(form);
+                        form.submit();
+                    }
+                });
+            }
+        });
+    }
 
-        if (event.key === "Escape") {
-            closePhotoViewer();
-        }
+    // Double-click to toggle zoom
+    if (viewerStage) {
+        viewerStage.addEventListener("dblclick", function (e) {
+            if (e.target.closest(".viewer-nav") || e.target.closest(".viewer-topbar")) return;
+            setZoom(!isZoomed);
+        });
+    }
 
-        if (event.key === "ArrowLeft") {
-            showPreviousImage();
-        }
+    // Pan image when zoomed
+    let isPanning = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let panCurrentX = 0;
+    let panCurrentY = 0;
 
-        if (event.key === "ArrowRight") {
-            showNextImage();
+    if (viewerStage) {
+        viewerStage.addEventListener("mousedown", function (e) {
+            if (!isZoomed) return;
+            isPanning = true;
+            panStartX = e.clientX - panCurrentX;
+            panStartY = e.clientY - panCurrentY;
+            viewerWrapper.style.transition = "none";
+        });
+
+        window.addEventListener("mousemove", function (e) {
+            if (!isPanning || !isZoomed) return;
+            panCurrentX = e.clientX - panStartX;
+            panCurrentY = e.clientY - panStartY;
+            const maxPan = 240;
+            panCurrentX = Math.max(-maxPan, Math.min(maxPan, panCurrentX));
+            panCurrentY = Math.max(-maxPan, Math.min(maxPan, panCurrentY));
+            viewerWrapper.style.transform = `scale(1.85) translate(${panCurrentX / 1.85}px, ${panCurrentY / 1.85}px)`;
+        });
+
+        window.addEventListener("mouseup", function () {
+            if (isPanning) {
+                isPanning = false;
+                viewerWrapper.style.transition = "transform 0.15s ease-out";
+            }
+        });
+    }
+
+    // Close on backdrop click
+    if (photoViewer) {
+        photoViewer.addEventListener("click", function (e) {
+            if (e.target === photoViewer || e.target === viewerStage) {
+                closePhotoViewer();
+            }
+        });
+    }
+
+    // Mobile touch gestures: Swipe Left (Next), Swipe Right (Prev), Pull Down (Dismiss)
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchDeltaX = 0;
+    let touchDeltaY = 0;
+    let isTouchActive = false;
+
+    if (viewerStage) {
+        viewerStage.addEventListener("touchstart", function (e) {
+            if (isZoomed || e.touches.length !== 1) return;
+            isTouchActive = true;
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+            touchDeltaX = 0;
+            touchDeltaY = 0;
+            viewerWrapper.style.transition = "none";
+        }, { passive: true });
+
+        viewerStage.addEventListener("touchmove", function (e) {
+            if (!isTouchActive || isZoomed || e.touches.length !== 1) return;
+            touchDeltaX = e.touches[0].clientX - touchStartX;
+            touchDeltaY = e.touches[0].clientY - touchStartY;
+
+            // Visual drag feedback
+            if (Math.abs(touchDeltaX) > Math.abs(touchDeltaY)) {
+                // Horizontal swipe in progress
+                viewerWrapper.style.transform = `translateX(${touchDeltaX * 0.45}px)`;
+            } else if (touchDeltaY > 0) {
+                // Pull down in progress
+                const pullDown = touchDeltaY * 0.6;
+                const scale = Math.max(0.75, 1 - (touchDeltaY / 800));
+                viewerWrapper.style.transform = `translateY(${pullDown}px) scale(${scale})`;
+            }
+        }, { passive: true });
+
+        viewerStage.addEventListener("touchend", function () {
+            if (!isTouchActive || isZoomed) return;
+            isTouchActive = false;
+            viewerWrapper.style.transition = "transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)";
+
+            const minSwipeDistance = 45;
+            const minPullDownDistance = 85;
+
+            if (Math.abs(touchDeltaX) > Math.abs(touchDeltaY) && Math.abs(touchDeltaX) > minSwipeDistance) {
+                viewerWrapper.style.transform = "";
+                if (touchDeltaX < 0) {
+                    showNextImage();
+                } else {
+                    showPreviousImage();
+                }
+            } else if (touchDeltaY > minPullDownDistance) {
+                closePhotoViewer();
+            } else {
+                viewerWrapper.style.transform = "";
+            }
+            touchDeltaX = 0;
+            touchDeltaY = 0;
+        });
+    }
+
+    // Keyboard Shortcuts
+    document.addEventListener("keydown", function (e) {
+        if (!photoViewer || photoViewer.style.display !== "flex") return;
+
+        switch (e.key) {
+            case "Escape":
+            case "q":
+            case "Q":
+                closePhotoViewer();
+                break;
+            case "ArrowLeft":
+            case "a":
+            case "A":
+            case "h":
+            case "H":
+            case "PageUp":
+                showPreviousImage();
+                break;
+            case "ArrowRight":
+            case "d":
+            case "D":
+            case "l":
+            case "L":
+            case "PageDown":
+                showNextImage();
+                break;
+            case "Home":
+                openPhotoViewer(0);
+                break;
+            case "End":
+                openPhotoViewer(photoCards.length - 1);
+                break;
+            case "z":
+            case "Z":
+            case " ":
+                e.preventDefault();
+                setZoom(!isZoomed);
+                break;
         }
     });
 </script>

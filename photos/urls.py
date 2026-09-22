@@ -8,4 +8,5 @@ urlpatterns = [
 
     path("photo/<int:photo_id>/edit/", views.edit_photo_view, name="edit_photo"),
     path("photo/<int:photo_id>/delete/", views.delete_photo_view, name="delete_photo"),
+    path("photo/<int:photo_id>/download/", views.download_photo_view, name="download_photo"),
 ]
