@@ -13,7 +13,7 @@ docker compose version
 docker network inspect web-tunnel >/dev/null
 existing=$(docker ps -aq --filter label=com.docker.compose.project=websites-db)
 [[ -z "$existing" ]] || fail "The websites-db project already has containers."
-for net in imeji-db tracker-db reminder-db; do
+for net in imeji-db trakku-db wang-db; do
     if docker network inspect "$net" >/dev/null 2>&1; then
         fail "Network $net already exists. Check its owner before continuing."
     fi
@@ -30,7 +30,7 @@ chmod 700 /srv/webdb
 ( set -C; openssl rand -hex 32 > root-password )
 chgrp "$gid" root-password
 chmod 440 root-password
-for net in imeji-db tracker-db reminder-db; do
+for net in imeji-db trakku-db wang-db; do
     docker network create --internal "$net" >/dev/null
 done
 docker volume create websites-mariadb-data >/dev/null
@@ -41,7 +41,7 @@ docker compose -f compose.yaml exec -T webdb sh -ec '
     export MYSQL_PWD
     exec mariadb --protocol=socket -uroot -e "SELECT VERSION(), @@max_connections, @@innodb_buffer_pool_size;"
 '
-docker network inspect imeji-db tracker-db reminder-db --format '{{.Name}} internal={{.Internal}}'
+docker network inspect imeji-db trakku-db wang-db --format '{{.Name}} internal={{.Internal}}'
 docker inspect "$(docker compose -f compose.yaml ps -q webdb)" \
     --format 'Networks: {{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}} Port bindings: {{json .HostConfig.PortBindings}}'
 echo "MariaDB is ready. No application accounts or data have been imported."

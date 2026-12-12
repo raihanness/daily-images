@@ -13,7 +13,7 @@ services:
       MARIADB_ROOT_PASSWORD_FILE: /run/secrets/root_password
       MARIADB_ROOT_HOST: localhost
     secrets: [root_password]
-    networks: [imeji-db, tracker-db, reminder-db]
+    networks: [imeji-db, trakku-db, wang-db]
     volumes:
       - dbdata:/var/lib/mysql
     healthcheck:
@@ -37,7 +37,7 @@ volumes:
 networks:
   imeji-db:
     external: true
-  tracker-db:
+  trakku-db:
     external: true
-  reminder-db:
+  wang-db:
     external: true
