@@ -1,0 +1,43 @@
+name: websites-db
+services:
+  webdb:
+    image: mariadb:11.4
+    restart: unless-stopped
+    mem_limit: 512m
+    command:
+      - --innodb-buffer-pool-size=128M
+      - --max-connections=40
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/root_password
+      MARIADB_ROOT_HOST: localhost
+    secrets: [root_password]
+    networks: [imeji-db, tracker-db, reminder-db]
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+secrets:
+  root_password:
+    file: ./root-password
+volumes:
+  dbdata:
+    external: true
+    name: websites-mariadb-data
+networks:
+  imeji-db:
+    external: true
+  tracker-db:
+    external: true
+  reminder-db:
+    external: true

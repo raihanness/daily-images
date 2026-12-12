@@ -24,3 +24,24 @@ staticfiles/
 .DS_Store
 Thumbs.db
 Desktop.ini
+# Private deployment files and database exports
+.env.*
+!.env.example
+*.env
+*.sql
+*.sql.gz
+*.sql.*
+*.dump
+*.db
+*.sqlite
+*.sqlite3-*
+*.db-*
+*.tgz
+*.tar
+*.tar.gz
+*.zip
+*.key
+*.pem
+root-password
+backups/
+.agents/

@@ -1,0 +1,2 @@
+*.sh text eol=lf
+deploy/webdb/compose.yaml text eol=lf
