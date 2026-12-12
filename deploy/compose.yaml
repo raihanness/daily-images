@@ -1,0 +1,33 @@
+name: imeji
+services:
+  imeji-web:
+    build: ..
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    env_file:
+      - /srv/imeji/${SLOT:-trial}/database.env
+      - /srv/imeji/${SLOT:-trial}/runtime.env
+    volumes:
+      - type: bind
+        source: /srv/imeji/${SLOT:-trial}/media
+        target: /app/media
+        bind:
+          create_host_path: false
+    networks: [web-tunnel, imeji-db]
+    healthcheck:
+      test: ["CMD", "python", "deploy/health.py"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 25s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+networks:
+  web-tunnel:
+    external: true
+  imeji-db:
+    external: true
