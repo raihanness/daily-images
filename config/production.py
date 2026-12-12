@@ -17,3 +17,10 @@ MIDDLEWARE = [m for m in MIDDLEWARE if m != "whitenoise.middleware.WhiteNoiseMid
 MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+
+
+def analytics_context(request):
+    return {"umami_website_id": os.environ.get("UMAMI_WEBSITE_ID", "").strip()}
+
+
+TEMPLATES[0]["OPTIONS"]["context_processors"].append("config.production.analytics_context")

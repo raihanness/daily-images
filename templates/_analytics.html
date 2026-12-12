@@ -1,0 +1,21 @@
+{% if umami_website_id and request.user.is_authenticated %}
+<script>
+  // Only report known sections. Never forward account data or dynamic page titles.
+  window.privatePageview = function (type, payload) {
+    const sections = {
+      "/": "Gallery",
+    };
+    const url = location.pathname;
+    if (type !== "event" || payload.name || !sections[url]) return false;
+    return {website: payload.website, hostname: location.hostname, url, title: sections[url]};
+  };
+</script>
+<script defer src="https://analytics.baihkki.my.id/script.js"
+        referrerpolicy="no-referrer"
+        data-website-id="{{ umami_website_id }}"
+        data-domains="imeji.baihkki.my.id"
+        data-before-send="privatePageview"
+        data-do-not-track="true"
+        data-exclude-search="true"
+        data-exclude-hash="true"></script>
+{% endif %}
