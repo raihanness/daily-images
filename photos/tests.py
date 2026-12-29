@@ -220,6 +220,7 @@ class IntegrationApiAndViewTests(TestCase):
         gen_res = self.client.post("/integrations/", {"action": "generate"}, follow=True)
         self.assertEqual(gen_res.status_code, 200)
         self.assertContains(gen_res, "imj_")
+        self.assertIn("no-store", gen_res.headers.get("Cache-Control", ""))
 
         # Raw token is shown only once
         second_get = self.client.get("/integrations/")
@@ -229,3 +230,20 @@ class IntegrationApiAndViewTests(TestCase):
         revoke_res = self.client.post("/integrations/", {"action": "revoke"}, follow=True)
         self.assertEqual(revoke_res.status_code, 200)
         self.assertFalse(IntegrationToken.objects.filter(user=self.user).exists())
+
+    def test_api_status_rate_limit(self):
+        from . import views as photo_views
+
+        photo_views._api_rate_buckets.clear()
+        orig_max = photo_views.API_RATE_LIMIT_MAX_REQUESTS
+        photo_views.API_RATE_LIMIT_MAX_REQUESTS = 3
+        try:
+            for _ in range(3):
+                r = self.client.get("/api/integrations/selfie/status/", REMOTE_ADDR="203.0.113.9")
+                self.assertEqual(r.status_code, 401)
+            r_limited = self.client.get("/api/integrations/selfie/status/", REMOTE_ADDR="203.0.113.9")
+            self.assertEqual(r_limited.status_code, 429)
+            self.assertIn("Retry-After", r_limited.headers)
+        finally:
+            photo_views.API_RATE_LIMIT_MAX_REQUESTS = orig_max
+            photo_views._api_rate_buckets.clear()

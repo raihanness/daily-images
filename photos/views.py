@@ -1,9 +1,11 @@
 from datetime import datetime, timedelta, timezone as dt_timezone
 import json
 import os
+import time
 from io import BytesIO
 from zoneinfo import ZoneInfo
 
+from django.core.exceptions import SuspiciousFileOperation
 from django.db.models.functions import ExtractYear
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max, Q
@@ -11,7 +13,9 @@ from django.http import JsonResponse, FileResponse, Http404, HttpResponseNotModi
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
+from django.utils._os import safe_join
 from django.utils.http import http_date
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 from django.views.static import was_modified_since
 from django.core.files.base import ContentFile
@@ -22,6 +26,15 @@ from PIL.ExifTags import TAGS
 from pillow_heif import register_heif_opener
 
 register_heif_opener()
+Image.MAX_IMAGE_PIXELS = 40_000_000
+
+MAX_UPLOAD_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB per file
+MAX_UPLOAD_FILES_PER_REQUEST = 30
+
+# Lightweight in-memory rate limit for the integration API (per client IP)
+API_RATE_LIMIT_WINDOW_SECONDS = 60
+API_RATE_LIMIT_MAX_REQUESTS = 60
+_api_rate_buckets = {}
 
 from .forms import PhotoEditForm
 from .models import IntegrationToken, Photo
@@ -153,10 +166,21 @@ def upload_view(request):
 
         if not uploaded_images:
             upload_errors.append("Please choose at least one image.")
+        elif len(uploaded_images) > MAX_UPLOAD_FILES_PER_REQUEST:
+            upload_errors.append(
+                f"You can upload at most {MAX_UPLOAD_FILES_PER_REQUEST} images at once."
+            )
+            uploaded_images = []
 
         photos_to_save = []
 
         for index, uploaded_image in enumerate(uploaded_images):
+            if uploaded_image.size and uploaded_image.size > MAX_UPLOAD_FILE_SIZE_BYTES:
+                upload_errors.append(
+                    f"Image #{index + 1} exceeds the 20 MB file size limit."
+                )
+                continue
+
             exif_taken_at = extract_taken_at_from_exif(uploaded_image)
 
             if exif_taken_at:
@@ -407,7 +431,10 @@ def protected_media_view(request, path):
     if not photo_exists:
         raise Http404("File not found")
 
-    full_path = os.path.join(settings.MEDIA_ROOT, normalized_path)
+    try:
+        full_path = safe_join(str(settings.MEDIA_ROOT), normalized_path)
+    except SuspiciousFileOperation:
+        raise Http404("File not found")
 
     if not os.path.exists(full_path):
         raise Http404("File not found")
@@ -438,7 +465,10 @@ def protected_media_view(request, path):
 def download_photo_view(request, photo_id):
     photo = get_object_or_404(Photo, id=photo_id, user=request.user)
 
-    full_path = os.path.join(settings.MEDIA_ROOT, photo.image.name)
+    try:
+        full_path = safe_join(str(settings.MEDIA_ROOT), photo.image.name)
+    except SuspiciousFileOperation:
+        raise Http404("File not found")
 
     if not os.path.exists(full_path):
         raise Http404("File not found")
@@ -457,6 +487,35 @@ def get_default_wib_date():
         return timezone.now().astimezone(dt_timezone(timedelta(hours=7))).date()
 
 
+def _get_client_ip(request):
+    cf_ip = request.META.get("HTTP_CF_CONNECTING_IP", "").strip()
+    if cf_ip:
+        return cf_ip
+    xff = request.META.get("HTTP_X_FORWARDED_FOR", "").strip()
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.META.get("REMOTE_ADDR", "unknown")
+
+
+def _is_api_rate_limited(client_ip):
+    now = time.monotonic()
+    # Prune expired buckets occasionally to keep memory bounded
+    if len(_api_rate_buckets) > 1000:
+        expired = [ip for ip, (_, reset_at) in _api_rate_buckets.items() if reset_at <= now]
+        for ip in expired:
+            _api_rate_buckets.pop(ip, None)
+
+    count, reset_at = _api_rate_buckets.get(client_ip, (0, now + API_RATE_LIMIT_WINDOW_SECONDS))
+    if now >= reset_at:
+        count = 0
+        reset_at = now + API_RATE_LIMIT_WINDOW_SECONDS
+
+    count += 1
+    _api_rate_buckets[client_ip] = (count, reset_at)
+    return count > API_RATE_LIMIT_MAX_REQUESTS, max(1, int(reset_at - now))
+
+
+@never_cache
 @login_required
 def integrations_view(request):
     if request.method == "POST":
@@ -506,6 +565,14 @@ def integrations_view(request):
 
 @require_GET
 def api_selfie_status_view(request):
+    client_ip = _get_client_ip(request)
+    limited, retry_after = _is_api_rate_limited(client_ip)
+    if limited:
+        response = JsonResponse({"error": "Too many requests"}, status=429)
+        response["Retry-After"] = str(retry_after)
+        response["Cache-Control"] = "no-store"
+        return response
+
     auth_header = request.META.get("HTTP_AUTHORIZATION", "").strip()
     parts = auth_header.split(None, 1)
     raw_token = parts[1].strip() if len(parts) == 2 and parts[0].lower() == "bearer" else ""
