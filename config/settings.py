@@ -174,3 +174,8 @@ TEMPLATES[0]["DIRS"] = [BASE_DIR / "templates"]
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "gallery"
 LOGOUT_REDIRECT_URL = "login"
+
+# Optional instant webhook to Monev Bot on photo upload / edit / delete
+MONEV_WEBHOOK_URL = os.environ.get("MONEV_WEBHOOK_URL", "").strip()
+IMEJI_WEBHOOK_SECRET = os.environ.get("IMEJI_WEBHOOK_SECRET", "").strip()
+IMEJI_WEBHOOK_TIMEOUT_SECONDS = int(os.environ.get("IMEJI_WEBHOOK_TIMEOUT_SECONDS", "5"))

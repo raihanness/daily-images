@@ -38,6 +38,7 @@ _api_rate_buckets = {}
 
 from .forms import PhotoEditForm
 from .models import IntegrationToken, Photo
+from .webhooks import dispatch_selfie_webhook, get_default_wib_date
 
 
 def extract_taken_at_from_exif(image_file):
@@ -238,6 +239,7 @@ def upload_view(request):
             for photo in photos_to_save:
                 photo.save()
 
+            dispatch_selfie_webhook(request.user, "photo_uploaded", request=request)
             return redirect("gallery")
 
     return render(
@@ -288,6 +290,7 @@ def edit_photo_view(request, photo_id):
             updated_photo = form.save(commit=False)
             updated_photo.metadata_found = False
             updated_photo.save()
+            dispatch_selfie_webhook(request.user, "photo_updated", request=request)
             return redirect("gallery")
 
     else:
@@ -319,6 +322,7 @@ def delete_photo_view(request, photo_id):
             photo.image.delete(save=False)
 
         photo.delete()
+        dispatch_selfie_webhook(request.user, "photo_deleted", request=request)
         return redirect("gallery")
 
     return redirect("gallery")
@@ -478,13 +482,6 @@ def download_photo_view(request, photo_id):
 
     response = FileResponse(open(full_path, "rb"), as_attachment=True, filename=download_name)
     return response
-
-
-def get_default_wib_date():
-    try:
-        return timezone.now().astimezone(ZoneInfo("Asia/Jakarta")).date()
-    except Exception:
-        return timezone.now().astimezone(dt_timezone(timedelta(hours=7))).date()
 
 
 def _get_client_ip(request):

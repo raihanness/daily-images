@@ -247,3 +247,49 @@ class IntegrationApiAndViewTests(TestCase):
         finally:
             photo_views.API_RATE_LIMIT_MAX_REQUESTS = orig_max
             photo_views._api_rate_buckets.clear()
+
+    def test_webhook_signature_and_dispatch(self):
+        import json
+        from unittest.mock import patch
+        from django.test import override_settings
+        from .webhooks import dispatch_selfie_webhook, sign_webhook_payload
+
+        token_obj, _ = IntegrationToken.generate_for_user(self.user)
+        self._create_photo(
+            self.user,
+            datetime.now(dt_timezone.utc),
+        )
+
+        # No-op when unconfigured
+        with override_settings(MONEV_WEBHOOK_URL="", IMEJI_WEBHOOK_SECRET=""):
+            self.assertFalse(dispatch_selfie_webhook(self.user, "photo_uploaded", async_send=False))
+
+        captured = {}
+
+        def fake_send(url, raw_body, headers, timeout):
+            captured["url"] = url
+            captured["raw_body"] = raw_body
+            captured["headers"] = headers
+            return True
+
+        with override_settings(
+            DEBUG=False,
+            MONEV_WEBHOOK_URL="https://reminder.example.com/integrations/imeji/webhook",
+            IMEJI_WEBHOOK_SECRET="shared-webhook-secret-123",
+        ):
+            with patch("photos.webhooks._send_webhook_request", side_effect=fake_send):
+                ok = dispatch_selfie_webhook(self.user, "photo_uploaded", async_send=False)
+
+        self.assertTrue(ok)
+        self.assertEqual(captured["url"], "https://reminder.example.com/integrations/imeji/webhook")
+        ts = captured["headers"]["X-Imeji-Timestamp"]
+        sig = captured["headers"]["X-Imeji-Signature"]
+        expected_sig = sign_webhook_payload("shared-webhook-secret-123", ts, captured["raw_body"])
+        self.assertEqual(sig, expected_sig)
+
+        body = json.loads(captured["raw_body"].decode("utf-8"))
+        self.assertEqual(body["event"], "photo_uploaded")
+        self.assertEqual(body["token_hash"], token_obj.token_hash)
+        self.assertEqual(body["username"], "alice")
+        self.assertTrue(body["completed"])
+        self.assertEqual(body["photo_count"], 1)
