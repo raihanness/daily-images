@@ -1,15 +1,18 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone as dt_timezone
 import json
 import os
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 from django.db.models.functions import ExtractYear
 from django.contrib.auth.decorators import login_required
 from django.db.models import Max, Q
 from django.http import JsonResponse, FileResponse, Http404, HttpResponseNotModified
 from django.shortcuts import render, redirect, get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import http_date
+from django.views.decorators.http import require_GET
 from django.views.static import was_modified_since
 from django.core.files.base import ContentFile
 from django.core.paginator import Paginator
@@ -21,7 +24,7 @@ from pillow_heif import register_heif_opener
 register_heif_opener()
 
 from .forms import PhotoEditForm
-from .models import Photo
+from .models import IntegrationToken, Photo
 
 
 def extract_taken_at_from_exif(image_file):
@@ -444,4 +447,117 @@ def download_photo_view(request, photo_id):
     download_name = f"{photo.user.username}_{photo.taken_at.strftime('%d-%m-%Y_%H-%M')}{ext}"
 
     response = FileResponse(open(full_path, "rb"), as_attachment=True, filename=download_name)
+    return response
+
+
+def get_default_wib_date():
+    try:
+        return timezone.now().astimezone(ZoneInfo("Asia/Jakarta")).date()
+    except Exception:
+        return timezone.now().astimezone(dt_timezone(timedelta(hours=7))).date()
+
+
+@login_required
+def integrations_view(request):
+    if request.method == "POST":
+        action = request.POST.get("action", "").strip().lower()
+        if action in ("generate", "rotate"):
+            _, raw_token = IntegrationToken.generate_for_user(request.user)
+            request.session["new_integration_token"] = raw_token
+            request.session["integration_notice"] = (
+                "New API token generated. Copy it now — it will only be shown once."
+            )
+            return redirect("integrations")
+
+        if action == "revoke":
+            IntegrationToken.objects.filter(user=request.user).delete()
+            request.session.pop("new_integration_token", None)
+            request.session["integration_notice"] = "API token revoked."
+            return redirect("integrations")
+
+    token_obj = IntegrationToken.objects.filter(user=request.user).first()
+    new_token = request.session.pop("new_integration_token", None)
+    notice = request.session.pop("integration_notice", None)
+
+    today_date = get_default_wib_date()
+    today_photos = Photo.objects.filter(
+        user=request.user,
+        taken_at__date=today_date,
+    ).order_by("-taken_at")
+    today_count = today_photos.count()
+    today_latest = today_photos.first()
+
+    return render(
+        request,
+        "photos/integrations.html",
+        {
+            "token_obj": token_obj,
+            "new_token": new_token,
+            "notice": notice,
+            "today_date": today_date,
+            "today_completed": today_count > 0,
+            "today_count": today_count,
+            "today_latest": today_latest,
+            "status_endpoint_url": request.build_absolute_uri(reverse("api_selfie_status")),
+            "base_site_url": request.build_absolute_uri("/").rstrip("/"),
+        },
+    )
+
+
+@require_GET
+def api_selfie_status_view(request):
+    auth_header = request.META.get("HTTP_AUTHORIZATION", "").strip()
+    parts = auth_header.split(None, 1)
+    raw_token = parts[1].strip() if len(parts) == 2 and parts[0].lower() == "bearer" else ""
+
+    token_obj = IntegrationToken.authenticate(raw_token)
+    if not token_obj:
+        response = JsonResponse({"error": "Unauthorized"}, status=401)
+        response["WWW-Authenticate"] = "Bearer"
+        response["Cache-Control"] = "no-store"
+        return response
+
+    raw_date = request.GET.get("date", "").strip()
+    if raw_date:
+        try:
+            target_date = datetime.strptime(raw_date, "%Y-%m-%d").date()
+        except ValueError:
+            response = JsonResponse(
+                {"error": "Invalid date format. Expected YYYY-MM-DD."},
+                status=400,
+            )
+            response["Cache-Control"] = "no-store"
+            return response
+    else:
+        target_date = get_default_wib_date()
+
+    IntegrationToken.objects.filter(pk=token_obj.pk).update(last_used_at=timezone.now())
+
+    photos_qs = Photo.objects.filter(
+        user=token_obj.user,
+        taken_at__date=target_date,
+    ).order_by("-taken_at")
+    photo_count = photos_qs.count()
+    latest_photo = photos_qs.first()
+
+    payload = {
+        "date": target_date.isoformat(),
+        "username": token_obj.user.username,
+        "completed": photo_count > 0,
+        "photo_count": photo_count,
+        "latest_taken_at": (
+            latest_photo.taken_at.strftime("%Y-%m-%dT%H:%M:%S")
+            if latest_photo
+            else None
+        ),
+        "latest_taken_time": (
+            latest_photo.taken_at.strftime("%H:%M")
+            if latest_photo
+            else None
+        ),
+        "upload_url": request.build_absolute_uri(reverse("upload")),
+    }
+
+    response = JsonResponse(payload, status=200)
+    response["Cache-Control"] = "no-store"
     return response

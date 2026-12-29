@@ -1,3 +1,4 @@
+from datetime import datetime, timezone as dt_timezone
 from django.test import TestCase, Client
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -6,7 +7,7 @@ from io import BytesIO
 from PIL import Image
 import os
 
-from .models import Photo
+from .models import IntegrationToken, Photo
 from .views import optimize_uploaded_image, create_thumbnail
 
 
@@ -99,3 +100,132 @@ class MediaCachingAndGalleryTests(TestCase):
         # Test 304 Not Modified with If-Modified-Since
         cached_response_mtime = self.client.get(self.photo.image.url, HTTP_IF_MODIFIED_SINCE=last_modified)
         self.assertEqual(cached_response_mtime.status_code, 304)
+
+
+class IntegrationApiAndViewTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="alice", password="password123")
+        self.other_user = User.objects.create_user(username="bob", password="password123")
+        self.client = Client()
+        self.created_photos = []
+
+    def tearDown(self):
+        for photo in self.created_photos:
+            for field in (photo.image, photo.thumbnail):
+                if field and os.path.exists(field.path):
+                    try:
+                        os.remove(field.path)
+                    except Exception:
+                        pass
+
+    def _create_photo(self, user, taken_at):
+        photo = Photo.objects.create(
+            user=user,
+            image=generate_test_image(size=(80, 80)),
+            thumbnail=generate_test_image(size=(40, 40)),
+            taken_at=taken_at,
+            metadata_found=True,
+            original_filename="selfie.jpg",
+        )
+        self.created_photos.append(photo)
+        return photo
+
+    def test_token_generation_and_rotation(self):
+        token_obj, raw_token = IntegrationToken.generate_for_user(self.user)
+        self.assertTrue(raw_token.startswith("imj_"))
+        self.assertNotEqual(token_obj.token_hash, raw_token)
+        self.assertEqual(IntegrationToken.authenticate(raw_token).user, self.user)
+
+        _, rotated_token = IntegrationToken.generate_for_user(self.user)
+        self.assertIsNone(IntegrationToken.authenticate(raw_token))
+        self.assertEqual(IntegrationToken.authenticate(rotated_token).user, self.user)
+
+    def test_api_status_auth_and_validation(self):
+        _, raw_token = IntegrationToken.generate_for_user(self.user)
+
+        res_missing = self.client.get("/api/integrations/selfie/status/")
+        self.assertEqual(res_missing.status_code, 401)
+
+        res_invalid = self.client.get(
+            "/api/integrations/selfie/status/",
+            HTTP_AUTHORIZATION="Bearer wrong_token",
+        )
+        self.assertEqual(res_invalid.status_code, 401)
+
+        res_bad_date = self.client.get(
+            "/api/integrations/selfie/status/?date=29-12-2026",
+            HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+        )
+        self.assertEqual(res_bad_date.status_code, 400)
+
+        res_post = self.client.post(
+            "/api/integrations/selfie/status/",
+            HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+        )
+        self.assertEqual(res_post.status_code, 405)
+
+    def test_api_status_matches_user_and_wall_clock_date(self):
+        _, raw_token = IntegrationToken.generate_for_user(self.user)
+
+        # Photo belonging to another user on target date should not complete alice's day
+        self._create_photo(
+            self.other_user,
+            datetime(2026, 12, 29, 9, 15, tzinfo=dt_timezone.utc),
+        )
+        # Alice's photo from yesterday should not complete today
+        self._create_photo(
+            self.user,
+            datetime(2026, 12, 28, 22, 0, tzinfo=dt_timezone.utc),
+        )
+
+        res_incomplete = self.client.get(
+            "/api/integrations/selfie/status/?date=2026-12-29",
+            HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+        )
+        self.assertEqual(res_incomplete.status_code, 200)
+        data = res_incomplete.json()
+        self.assertEqual(data["date"], "2026-12-29")
+        self.assertEqual(data["username"], "alice")
+        self.assertFalse(data["completed"])
+        self.assertEqual(data["photo_count"], 0)
+        self.assertIsNone(data["latest_taken_at"])
+        self.assertTrue(data["upload_url"].endswith("/upload/"))
+
+        # Late-night photo stored as wall-clock 23:30 UTC must still match 2026-12-29
+        self._create_photo(
+            self.user,
+            datetime(2026, 12, 29, 23, 30, tzinfo=dt_timezone.utc),
+        )
+
+        res_complete = self.client.get(
+            "/api/integrations/selfie/status/?date=2026-12-29",
+            HTTP_AUTHORIZATION=f"Bearer {raw_token}",
+        )
+        self.assertEqual(res_complete.status_code, 200)
+        data = res_complete.json()
+        self.assertTrue(data["completed"])
+        self.assertEqual(data["photo_count"], 1)
+        self.assertEqual(data["latest_taken_at"], "2026-12-29T23:30:00")
+        self.assertEqual(data["latest_taken_time"], "23:30")
+
+        token_obj = IntegrationToken.objects.get(user=self.user)
+        self.assertIsNotNone(token_obj.last_used_at)
+
+    def test_integrations_ui_flow(self):
+        # Anonymous redirected to login
+        anon_res = self.client.get("/integrations/")
+        self.assertEqual(anon_res.status_code, 302)
+
+        self.client.login(username="alice", password="password123")
+        gen_res = self.client.post("/integrations/", {"action": "generate"}, follow=True)
+        self.assertEqual(gen_res.status_code, 200)
+        self.assertContains(gen_res, "imj_")
+
+        # Raw token is shown only once
+        second_get = self.client.get("/integrations/")
+        self.assertEqual(second_get.status_code, 200)
+        self.assertNotContains(second_get, "Your new API token")
+
+        revoke_res = self.client.post("/integrations/", {"action": "revoke"}, follow=True)
+        self.assertEqual(revoke_res.status_code, 200)
+        self.assertFalse(IntegrationToken.objects.filter(user=self.user).exists())

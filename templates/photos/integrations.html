@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<section class="hero">
+    <span class="hero-kicker">BOT INTEGRATION</span>
+
+    <h1>Connect your reminder bot.</h1>
+
+    <p>
+        Generate a read-only personal API token so Monev Bot can check whether you have uploaded today's photo and pause your daily reminder automatically.
+    </p>
+</section>
+
+{% if notice %}
+<div class="metadata-box metadata-success">
+    {{ notice }}
+</div>
+{% endif %}
+
+{% if new_token %}
+<div class="card" style="margin-bottom: 24px; background: #fff9db;">
+    <h2 style="margin: 0 0 8px; font-size: 22px; letter-spacing: -0.03em;">Your new API token</h2>
+    <p class="muted" style="margin: 0 0 14px;">
+        Copy this token and paste it into your Monev Bot dashboard right now. For your security, it will not be displayed again after you leave or refresh this page.
+    </p>
+
+    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch;">
+        <input
+            type="text"
+            id="new-api-token"
+            value="{{ new_token }}"
+            readonly
+            style="flex: 1 1 280px; font-family: monospace; font-weight: 800;"
+            onclick="this.select();"
+        >
+        <button type="button" class="primary" id="copy-token-btn" onclick="copyIntegrationToken()">
+            Copy Token
+        </button>
+    </div>
+</div>
+{% endif %}
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px;">
+    <div class="card">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap;">
+            <h2 style="margin: 0; font-size: 22px; letter-spacing: -0.03em;">Personal API Token</h2>
+            {% if token_obj %}
+            <span class="source-pill" style="background: #caffbf;">Active</span>
+            {% else %}
+            <span class="source-pill manual">Not configured</span>
+            {% endif %}
+        </div>
+
+        {% if token_obj %}
+        <p class="muted" style="margin-top: 0;">
+            This token grants read-only access to your daily upload status (date, completion flag, and capture time) — never your photos.
+        </p>
+
+        <div style="display: grid; gap: 10px; margin: 16px 0 20px; padding: 14px; background: #fffdf8; border: 2px solid var(--ink); border-radius: 14px;">
+            <div>
+                <small>Token prefix</small>
+                <div style="font-family: monospace; font-weight: 900; font-size: 15px;">{{ token_obj.token_prefix }}••••••••</div>
+            </div>
+            <div>
+                <small>Last rotated (UTC)</small>
+                <div style="font-weight: 800; font-size: 14px;">{{ token_obj.rotated_at|date:"F d, Y H:i" }}</div>
+            </div>
+            <div>
+                <small>Last used (UTC)</small>
+                <div style="font-weight: 800; font-size: 14px;">
+                    {% if token_obj.last_used_at %}
+                        {{ token_obj.last_used_at|date:"F d, Y H:i" }}
+                    {% else %}
+                        Never used yet
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="page-actions" style="margin-top: 0;">
+            <form method="POST" action="{% url 'integrations' %}"
+                data-confirm="Generating a new token will immediately invalidate your current token. Update Monev Bot with the new token afterwards."
+                data-confirm-title="Rotate API token?"
+                data-confirm-kicker="TOKEN ROTATION"
+                data-confirm-btn="Rotate Token"
+                data-confirm-cancel="Keep Current"
+                data-confirm-danger="false">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="rotate">
+                <button type="submit" class="primary">Rotate Token</button>
+            </form>
+
+            <form method="POST" action="{% url 'integrations' %}"
+                data-confirm="Revoking this token will disconnect Monev Bot from checking your daily upload status until you generate a new one."
+                data-confirm-title="Revoke API token?"
+                data-confirm-kicker="REVOKE TOKEN"
+                data-confirm-btn="Yes, Revoke"
+                data-confirm-cancel="Cancel"
+                data-confirm-danger="true">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="revoke">
+                <button type="submit" class="delete-button">Revoke Token</button>
+            </form>
+        </div>
+        {% else %}
+        <p class="muted" style="margin-top: 0;">
+            No API token exists for <strong>{{ user.username }}</strong> yet. Generate one to link a reminder in your Monev Bot dashboard.
+        </p>
+
+        <form method="POST" action="{% url 'integrations' %}" style="margin-top: 18px;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="generate">
+            <button type="submit" class="primary">Generate API Token</button>
+        </form>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <h2 style="margin: 0 0 12px; font-size: 22px; letter-spacing: -0.03em;">Today's Status ({{ today_date|date:"F d, Y" }})</h2>
+
+        <div style="margin-bottom: 18px; padding: 14px 16px; border: 2px solid var(--ink); border-radius: 14px; background: {% if today_completed %}#caffbf{% else %}#fff1b8{% endif %};">
+            {% if today_completed %}
+            <div style="font-weight: 900; font-size: 16px;">Uploaded today ({{ today_count }} photo{{ today_count|pluralize }})</div>
+            {% if today_latest %}
+            <div style="font-weight: 700; font-size: 14px; margin-top: 4px;">
+                Latest taken at {{ today_latest.taken_at|time:"H:i" }}
+            </div>
+            {% endif %}
+            {% else %}
+            <div style="font-weight: 900; font-size: 16px;">No photo uploaded for today yet</div>
+            <div style="font-weight: 700; font-size: 14px; margin-top: 4px;">
+                Scheduled reminders will continue until today's photo is saved.
+            </div>
+            {% endif %}
+        </div>
+
+        <h3 style="margin: 0 0 8px; font-size: 16px; font-weight: 900;">How to connect Monev Bot</h3>
+        <ol style="margin: 0; padding-left: 20px; line-height: 1.7; font-size: 14px; color: var(--muted); font-weight: 700;">
+            <li>Generate a token on this page and copy it.</li>
+            <li>Open your Monev Bot Web Dashboard and click <strong>Edit</strong> on your selfie reminder.</li>
+            <li>Enable <strong>Integrasi Imeji</strong>, paste the token (and set URL to <code>{{ base_site_url }}</code> if not in <code>.env</code>), then click <strong>Uji Koneksi</strong>.</li>
+        </ol>
+
+        <div style="margin-top: 16px;">
+            <small>Status API Endpoint</small>
+            <div style="margin-top: 4px; font-family: monospace; font-size: 13px; font-weight: 800; word-break: break-all; padding: 10px 12px; background: #f6f2e8; border: 2px solid var(--ink); border-radius: 12px;">
+                GET {{ status_endpoint_url }}
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function copyIntegrationToken() {
+    const input = document.getElementById("new-api-token");
+    const btn = document.getElementById("copy-token-btn");
+    if (!input) return;
+
+    const value = input.value;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(value).then(function () {
+            if (btn) {
+                btn.textContent = "Copied!";
+                setTimeout(function () { btn.textContent = "Copy Token"; }, 2000);
+            }
+        });
+    } else {
+        input.select();
+        document.execCommand("copy");
+        if (btn) {
+            btn.textContent = "Copied!";
+            setTimeout(function () { btn.textContent = "Copy Token"; }, 2000);
+        }
+    }
+}
+</script>
+
+{% endblock %}
